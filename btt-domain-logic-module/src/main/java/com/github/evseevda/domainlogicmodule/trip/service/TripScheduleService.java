@@ -6,6 +6,7 @@ import com.github.evseevda.domainlogicmodule.catalog.repository.RouteRepository;
 import com.github.evseevda.domainlogicmodule.catalog.repository.TransporterRepository;
 import com.github.evseevda.domainlogicmodule.identity.security.CurrentAccount;
 import com.github.evseevda.domainlogicmodule.organization.domain.OrganizationMembershipEntity.Key;
+import com.github.evseevda.domainlogicmodule.organization.domain.OrganizationPermission;
 import com.github.evseevda.domainlogicmodule.organization.repository.OrganizationMembershipRepository;
 import com.github.evseevda.domainlogicmodule.transporter.domain.TransporterStatus;
 import com.github.evseevda.domainlogicmodule.trip.domain.TripEntity;
@@ -59,10 +60,10 @@ public class TripScheduleService {
                                                 HttpStatus.NOT_FOUND, "Перевозчик не найден"));
         if (memberships
                 .findById(new Key(carrier.getOrganization().getId(), user))
-                .filter(member -> member.isCanRepresent())
+                .filter(member -> member.hasPermission(OrganizationPermission.PUBLISH_TRIPS))
                 .isEmpty()) {
             throw new ResponseStatusException(
-                    HttpStatus.FORBIDDEN, "Публиковать рейсы может представитель перевозчика");
+                    HttpStatus.FORBIDDEN, "Нет права публиковать рейсы этого перевозчика");
         }
         if (carrier.getStatus() != TransporterStatus.REGISTERED) {
             throw new ResponseStatusException(

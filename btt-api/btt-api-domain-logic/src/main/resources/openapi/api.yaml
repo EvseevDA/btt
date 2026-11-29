@@ -1305,6 +1305,26 @@ paths:
           description: Требуется право подтверждать сотрудников в данной организации
         '404':
           "$ref": "#/components/responses/NotFound"
+  "/api/v1/transporter-organizations/{organizationId}/members/{userId}/representative":
+    put:
+      tags: [Organizations]
+      operationId: appointOrganizationRepresentative
+      summary: Назначить участника представителем организации
+      parameters:
+        - name: organizationId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: userId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '204':
+          description: Участник назначен представителем
+        '403':
+          description: Назначать представителя может только представитель этой организации
+        '404': {$ref: '#/components/responses/NotFound'}
   /api/v1/organization-requests:
     get:
       tags: [Organizations]
@@ -1412,19 +1432,23 @@ components:
         fullName: {type: string}
     OrganizationMemberDto:
       type: object
-      required: [account, canRepresent, canConfirmMembers]
+      required: [account, role, permissions]
       properties:
         account: {$ref: '#/components/schemas/AccountSummary'}
-        canRepresent: {type: boolean}
-        canConfirmMembers: {type: boolean}
+        role: {$ref: '#/components/schemas/OrganizationMemberRole'}
+        permissions:
+          type: array
+          items: {$ref: '#/components/schemas/OrganizationPermissionCode'}
     SessionOrganizationDto:
       type: object
-      required: [id, name, canRepresent, canConfirmMembers]
+      required: [id, name, role, permissions]
       properties:
         id: {type: string, format: uuid}
         name: {type: string}
-        canRepresent: {type: boolean}
-        canConfirmMembers: {type: boolean}
+        role: {$ref: '#/components/schemas/OrganizationMemberRole'}
+        permissions:
+          type: array
+          items: {$ref: '#/components/schemas/OrganizationPermissionCode'}
     SessionDto:
       type: object
       required: [account, permissions, organizations]
@@ -1464,12 +1488,20 @@ components:
       properties:
         seatCode: {type: string}
         available: {type: boolean}
+    OrganizationMemberRole:
+      type: string
+      enum: [MEMBER, REPRESENTATIVE]
+    OrganizationPermissionCode:
+      type: string
+      enum: [CONFIRM_MEMBERS, SUBMIT_INITIAL_REGISTRATION, SUBMIT_AMENDMENT, SUBMIT_CANCELLATION, PUBLISH_TRIPS]
     OrganizationMemberPermissions:
       type: object
-      required: [canRepresent, canConfirmMembers]
+      required: [permissions]
       properties:
-        canRepresent: {type: boolean}
-        canConfirmMembers: {type: boolean}
+        permissions:
+          type: array
+          uniqueItems: true
+          items: {$ref: '#/components/schemas/OrganizationPermissionCode'}
     Login:
       type: object
       required: [username, password]

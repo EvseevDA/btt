@@ -29,9 +29,6 @@ interface OrganizationRequestRepositoryCustom {
     /** Сохраняет заявку на присоединение к организации. */
     void insertMembership(UUID request, UUID applicant, UUID organization);
 
-    /** Меняет полномочия участника, если тот состоит в организации. */
-    int updatePermissions(UUID organization, UUID user, boolean represent, boolean confirm);
-
     /** Читает доступные пользователю заявки с фильтрами по виду и состоянию. */
     List<OrganizationRequestDto> findAllVisibleRequests(
             UUID actor, boolean mayReview, Integer type, Integer status, int offset, int limit);

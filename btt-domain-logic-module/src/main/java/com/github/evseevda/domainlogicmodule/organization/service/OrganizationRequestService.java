@@ -99,24 +99,6 @@ public class OrganizationRequestService implements WorkflowJobHandler {
         return getOrganizationRequestById(request);
     }
 
-    /** Обновляет делегированные полномочия члена организации после проверки прав вызывающего. */
-    @Transactional
-    public void updateOrganizationMemberPermissions(
-            UUID organizationId, UUID userId, boolean represent, boolean confirm) {
-        UUID actor = CurrentAccount.getUserId();
-        if (actor.equals(userId)) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST, "Собственные полномочия меняет другой представитель");
-        }
-        if (!canConfirmMembers(organizationId, actor)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
-        }
-        int updated = repository.updatePermissions(organizationId, userId, represent, confirm);
-        if (updated == 0) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-        }
-    }
-
     /** Читает заявку, доступную подателю или уполномоченному проверяющему. */
     public OrganizationRequestDto getOrganizationRequestById(UUID requestId) {
         var request = getOrganizationRequestById(requestId, false);

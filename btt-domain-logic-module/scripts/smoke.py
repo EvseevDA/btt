@@ -192,7 +192,7 @@ def booking(carrier, kind, admin, rep, staff):
 
 def main():
     versions = sql("SELECT version FROM flyway_schema_history WHERE success AND version IS NOT NULL ORDER BY installed_rank;")
-    assert versions.splitlines() == [str(version) for version in range(1, 11)], versions
+    assert versions.splitlines() == [str(version) for version in range(1, 12)], versions
     admin = login(os.environ["BTT_ADMIN_USERNAME"], os.environ["BTT_ADMIN_PASSWORD"])
     organization, rep, staff, executor = onboarding(admin, uuid.uuid4().hex[:10])
     carrier, kind = registrations(admin, organization, rep, staff, executor)

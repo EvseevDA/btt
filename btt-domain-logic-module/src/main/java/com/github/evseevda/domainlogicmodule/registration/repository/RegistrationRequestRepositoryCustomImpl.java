@@ -3,7 +3,6 @@ package com.github.evseevda.domainlogicmodule.registration.repository;
 import com.github.evseevda.domainlogic.model.DecisionDto;
 import com.github.evseevda.domainlogic.model.TransporterRequestDto;
 import com.github.evseevda.domainlogicmodule.identity.domain.UserAccountEntity;
-import com.github.evseevda.domainlogicmodule.organization.domain.OrganizationMembershipEntity;
 import com.github.evseevda.domainlogicmodule.persistence.JpaQueries;
 import com.github.evseevda.domainlogicmodule.registration.decision.domain.DecisionEntity;
 import com.github.evseevda.domainlogicmodule.registration.decision.domain.DecisionType;
@@ -217,16 +216,6 @@ class RegistrationRequestRepositoryCustomImpl extends JpaQueries
                                 id,
                                 lock ? LockModeType.PESSIMISTIC_WRITE : LockModeType.NONE));
         return found.map(RegistrationRequestRepositoryCustomImpl::projection);
-    }
-
-    /** Проверяет право пользователя представлять организацию. */
-    @Override
-    public boolean mayRepresent(UUID org, UUID user) {
-        var member =
-                em.find(
-                        OrganizationMembershipEntity.class,
-                        new OrganizationMembershipEntity.Key(org, user));
-        return member != null && member.isCanRepresent();
     }
 
     /** Проверяет разрешение исполнителя по его ролям. */

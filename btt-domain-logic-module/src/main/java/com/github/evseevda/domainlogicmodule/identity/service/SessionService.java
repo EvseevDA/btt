@@ -4,6 +4,8 @@ import static java.util.stream.Collectors.toMap;
 
 import com.github.evseevda.domainlogic.model.AccountSummary;
 import com.github.evseevda.domainlogic.model.OrganizationMemberDto;
+import com.github.evseevda.domainlogic.model.OrganizationMemberRole;
+import com.github.evseevda.domainlogic.model.OrganizationPermissionCode;
 import com.github.evseevda.domainlogic.model.SessionDto;
 import com.github.evseevda.domainlogic.model.SessionOrganizationDto;
 import com.github.evseevda.domainlogicmodule.identity.domain.UserAccountEntity;
@@ -67,8 +69,8 @@ public class SessionService {
                                     return new SessionOrganizationDto(
                                             organization.getId(),
                                             organization.getName(),
-                                            member.isCanRepresent(),
-                                            member.isCanConfirmMembers());
+                                            OrganizationMemberRole.valueOf(member.getRole().name()),
+                                            toPermissionCodes(member));
                                 })
                         .toList();
         return new SessionDto(toAccountSummary(user), CurrentAccount.getPermissions(), entries);
@@ -81,7 +83,7 @@ public class SessionService {
                         .findById(
                                 new OrganizationMembershipEntity.Key(
                                         organizationId, CurrentAccount.getUserId()))
-                        .filter(OrganizationMembershipEntity::isCanConfirmMembers)
+                        .filter(OrganizationMembershipEntity::isRepresentative)
                         .isPresent();
         if (!allowed) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
@@ -100,8 +102,8 @@ public class SessionService {
                             var member = entries.get(account.getId());
                             return new OrganizationMemberDto(
                                     toAccountSummary(account),
-                                    member.isCanRepresent(),
-                                    member.isCanConfirmMembers());
+                                    OrganizationMemberRole.valueOf(member.getRole().name()),
+                                    toPermissionCodes(member));
                         })
                 .toList();
     }
@@ -118,6 +120,14 @@ public class SessionService {
                 permission.substring(0, permission.lastIndexOf('.') + 1) + "assign");
         return accounts.findStaffWithPermission(permission).stream()
                 .map(SessionService::toAccountSummary)
+                .toList();
+    }
+
+    private static List<OrganizationPermissionCode> toPermissionCodes(
+            OrganizationMembershipEntity member) {
+        return member.getEffectivePermissions().stream()
+                .sorted()
+                .map(permission -> OrganizationPermissionCode.valueOf(permission.name()))
                 .toList();
     }
 

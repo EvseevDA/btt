@@ -1,3 +1,4 @@
+import { hasOrganizationPermission, isOrganizationRepresentative, organizationPermissions } from '../permissions'
 import { useCallback, useState } from 'react'
 import { dateTime, post, query } from '../api'
 import { Badge, Empty, Field, PageTitle, Pager, Resource, Status } from '../ui'
@@ -37,8 +38,8 @@ export function Organizations({ api, session }) {
     <section className="section"><h2>Мои организации</h2>
       {!session.organizations.length && <Empty>У вас пока нет подключённых организаций.</Empty>}
       {session.organizations.map(org => <article className="panel org-card" key={org.id}>
-        <div><h3>{org.name}</h3><p className="muted">{org.canRepresent ? 'Представитель организации' : 'Сотрудник организации'}</p></div>
-        {org.canConfirmMembers && <a className="button secondary" href={`#/organizations/${org.id}/members`}>Сотрудники и права</a>}
+        <div><h3>{org.name}</h3><p className="muted">{isOrganizationRepresentative(org) ? 'Представитель организации' : 'Сотрудник организации'}</p></div>
+        {isOrganizationRepresentative(org) && <a className="button secondary" href={`#/organizations/${org.id}/members`}>Сотрудники и права</a>}
       </article>)}
     </section>
     <OrganizationQueue api={api} session={session} />
@@ -87,7 +88,7 @@ export function OrganizationRequest({ api, session, id, refreshSession }) {
     <Resource value={request}>{({ item, org }) => {
       const review = item.applicantId !== session.account.id && (item.type === 1
         ? session.permissions.includes('organization.registration.decide')
-        : session.organizations.some(member => member.id === item.organizationId && member.canConfirmMembers))
+        : session.organizations.some(member => member.id === item.organizationId && hasOrganizationPermission(member, 'CONFIRM_MEMBERS')))
       return <>
         <PageTitle title={item.type === 1 ? 'Подключение организации' : 'Вступление в организацию'}>
           {item.organizationData?.name || org?.name}
@@ -137,28 +138,47 @@ function ReviewOrganization({ action, submit }) {
 
 export function Members({ api, session, id }) {
   const organization = session.organizations.find(item => item.id === id)
-  const load = useCallback(signal => api(`/transporter-organizations/${id}/members`, { signal }), [api, id])
+  const canManage = isOrganizationRepresentative(organization)
+  const load = useCallback(signal => canManage
+    ? api(`/transporter-organizations/${id}/members`, { signal })
+    : Promise.resolve([]), [api, id, canManage])
   const members = useResource(load)
   return <>
     <a className="back" href="#/organizations">← К организациям</a>
     <PageTitle title="Сотрудники и права">{organization?.name}</PageTitle>
-    <Resource value={members}>{data => <div className="results">{data.map(member => <Member key={member.account.id} member={member}
-      own={member.account.id === session.account.id} api={api} organization={id} />)}</div>}</Resource>
+    {!canManage ? <Empty>Управлять правами могут представители этой организации.</Empty> :
+      <Resource value={members}>{data => <div className="results">{data.map(member => <Member key={member.account.id} member={member}
+        own={member.account.id === session.account.id} api={api} organization={id} reload={members.reload} />)}</div>}</Resource>}
   </>
 }
 
-function Member({ member, own, api, organization }) {
+function Member({ member, own, api, organization, reload }) {
   const action = useAction()
+  const representative = isOrganizationRepresentative(member)
+  const path = `/transporter-organizations/${organization}/members/${member.account.id}`
+
   return <form className="panel stack" onSubmit={event => {
-    const form = values(event)
-    action.run(() => api(`/transporter-organizations/${organization}/members/${member.account.id}/permissions`, {
-      method: 'PUT', body: { canRepresent: form.canRepresent === 'on', canConfirmMembers: form.canConfirmMembers === 'on' },
-    }), 'Полномочия сохранены.')
+    event.preventDefault()
+    const permissions = new FormData(event.currentTarget).getAll('permissions')
+    action.run(() => api(path + '/permissions', { method: 'PUT', body: { permissions } }), 'Полномочия сохранены.')
   }}>
     <h3>{member.account.fullName}{own ? ' · Вы' : ''}</h3>
-    <label className="check"><input type="checkbox" name="canRepresent" defaultChecked={member.canRepresent} disabled={own || action.busy} /> Представлять организацию</label>
-    <label className="check"><input type="checkbox" name="canConfirmMembers" defaultChecked={member.canConfirmMembers} disabled={own || action.busy} /> Подтверждать участников</label>
+    <Badge>{representative ? 'Представитель организации' : 'Сотрудник организации'}</Badge>
+    {representative ? <p className="muted">Все полномочия в организации.</p> :
+      Object.entries(organizationPermissions).map(([permission, label]) =>
+        <label className="check" key={permission}><input type="checkbox" name="permissions" value={permission}
+          defaultChecked={member.permissions.includes(permission)} disabled={action.busy} /> {label}</label>)}
     <Status error={action.error} notice={action.notice} />
-    {!own && <button disabled={action.busy}>Сохранить полномочия</button>}
+    {!representative && <div className="actions">
+      <button disabled={action.busy}>Сохранить полномочия</button>
+      <button type="button" className="secondary" disabled={action.busy} onClick={async () => {
+        if (!window.confirm(`Назначить ${member.account.fullName} представителем с полными правами в этой организации?`)) return
+        const appointed = await action.run(async () => {
+          await api(path + '/representative', { method: 'PUT' })
+          return true
+        })
+        if (appointed) reload()
+      }}>Назначить представителем</button>
+    </div>}
   </form>
 }

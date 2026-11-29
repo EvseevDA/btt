@@ -5,7 +5,7 @@ import { useAction, useResource } from '../hooks'
 import { values } from '../api'
 import { OrganizationQueue } from './Organizations'
 import { RegistrationQueue } from './Registration'
-import { canAdmin, requestTypes } from '../permissions'
+import { canAdmin, hasOrganizationPermission, requestTypes, submissionPermission } from '../permissions'
 
 export function Carrier({ api, kinds, session }) {
   const organizationIds = session.organizations.map(org => org.id).join(',')
@@ -15,21 +15,22 @@ export function Carrier({ api, kinds, session }) {
     return results.flat()
   }, [api, organizationIds])
   const carriers = useResource(load, { poll: 6000 })
+  const availableTypes = [1, 2, 3].filter(type => session.organizations.some(org => hasOrganizationPermission(org, submissionPermission[type])))
   return <>
     <PageTitle title="Кабинет перевозчика">Регистрация, удостоверения и планирование рейсов.</PageTitle>
-    {session.organizations.some(org => org.canRepresent) && <div className="actions">
-      {[1, 2, 3].map(type => <a key={type} className="button secondary" href={`#/registration/new/${type}`}>{requestTypes[type]}</a>)}
+    {availableTypes.length > 0 && <div className="actions">
+      {availableTypes.map(type => <a key={type} className="button secondary" href={`#/registration/new/${type}`}>{requestTypes[type]}</a>)}
     </div>}
     <section className="section"><h2>Перевозчики моих организаций</h2>
       <Resource value={carriers}>{data => <>
-        {!data.length && <Empty>Перевозчиков пока нет. Для подачи заявления нужны полномочия представителя организации. <a href="#/organizations">Перейти к организациям</a></Empty>}
+        {!data.length && <Empty>Перевозчиков пока нет. Для подачи заявления нужно соответствующее право в организации. <a href="#/organizations">Перейти к организациям</a></Empty>}
         <div className="results">{data.map(carrier => {
           const org = session.organizations.find(item => item.id === carrier.organizationId)
           return <article className="panel org-card" key={carrier.id}>
             <div><h3>{org?.name}</h3><p className="muted">{kinds.find(kind => kind.id === carrier.transportKindId)?.name}</p></div>
             <div className="actions"><Badge tone={carrier.status === 1 ? 'green' : ''}>{carrier.status === 1 ? 'Действует' : 'Не действует'}</Badge>
               <a className="button secondary" href={`#/certificates/${carrier.id}`}>Удостоверение</a>
-              {carrier.status === 1 && org?.canRepresent && <a className="button" href={`#/schedule/${carrier.id}`}>Создать рейс</a>}
+              {carrier.status === 1 && hasOrganizationPermission(org, 'PUBLISH_TRIPS') && <a className="button" href={`#/schedule/${carrier.id}`}>Создать рейс</a>}
             </div>
           </article>
         })}</div>
@@ -53,7 +54,7 @@ export function Schedule({ api, id, session, kinds }) {
       const kind = kinds.find(item => item.id === carrier.transportKindId)?.name
       return <>
         <PageTitle title="Создать рейс">{org?.name} · {kind}</PageTitle>
-        {!org?.canRepresent || carrier.status !== 1 ? <Empty>Создание рейсов доступно представителям действующего перевозчика.</Empty>
+        {!hasOrganizationPermission(org, 'PUBLISH_TRIPS') || carrier.status !== 1 ? <Empty>Для создания рейсов нужно право публикации и действующая регистрация перевозчика.</Empty>
           : !routes.length ? <Empty>Для этого вида транспорта пока нет маршрутов. Маршруты добавляет администратор портала.</Empty>
             : <ScheduleForm api={api} routes={routes} carrier={id} />}
       </>

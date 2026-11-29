@@ -6,9 +6,13 @@ import com.github.evseevda.domainlogic.model.OrganizationMemberPermissions;
 import com.github.evseevda.domainlogic.model.OrganizationRequestDto;
 import com.github.evseevda.domainlogic.model.RegisterOrganization;
 import com.github.evseevda.domainlogic.model.ReviewOrganizationRequest;
+import com.github.evseevda.domainlogicmodule.organization.domain.OrganizationPermission;
+import com.github.evseevda.domainlogicmodule.organization.service.OrganizationMembershipService;
 import com.github.evseevda.domainlogicmodule.organization.service.OrganizationRequestService;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -18,10 +22,14 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 public class OrganizationController implements OrganizationsApi {
     private final ObjectProvider<OrganizationRequestService> requests;
+    private final ObjectProvider<OrganizationMembershipService> memberships;
 
     /** Создаёт контроллер и связывает его с прикладным сервисом. */
-    public OrganizationController(ObjectProvider<OrganizationRequestService> requests) {
+    public OrganizationController(
+            ObjectProvider<OrganizationRequestService> requests,
+            ObjectProvider<OrganizationMembershipService> memberships) {
         this.requests = requests;
+        this.memberships = memberships;
     }
 
     /** Подаёт заявку на подключение юридического лица к порталу. */
@@ -46,19 +54,35 @@ public class OrganizationController implements OrganizationsApi {
                         .body(service.submitOrganizationMembership(form));
     }
 
-    /** Изменяет права представительства и подтверждения членов организации. */
+    /** Устанавливает делегированные права участника организации. */
     @Override
     public ResponseEntity<Void> updateOrganizationMemberPermissions(
             UUID organizationId, UUID userId, OrganizationMemberPermissions permissions) {
-        var service = requests.getIfAvailable();
+        var service = memberships.getIfAvailable();
         if (service == null) {
             return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build();
+        }
+        if (permissions.getPermissions().stream().anyMatch(Objects::isNull)) {
+            return ResponseEntity.badRequest().build();
         }
         service.updateOrganizationMemberPermissions(
                 organizationId,
                 userId,
-                permissions.getCanRepresent(),
-                permissions.getCanConfirmMembers());
+                permissions.getPermissions().stream()
+                        .map(code -> OrganizationPermission.valueOf(code.name()))
+                        .collect(Collectors.toSet()));
+        return ResponseEntity.noContent().build();
+    }
+
+    /** Назначает участника представителем выбранной организации. */
+    @Override
+    public ResponseEntity<Void> appointOrganizationRepresentative(
+            UUID organizationId, UUID userId) {
+        var service = memberships.getIfAvailable();
+        if (service == null) {
+            return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build();
+        }
+        service.appointOrganizationRepresentative(organizationId, userId);
         return ResponseEntity.noContent().build();
     }
 

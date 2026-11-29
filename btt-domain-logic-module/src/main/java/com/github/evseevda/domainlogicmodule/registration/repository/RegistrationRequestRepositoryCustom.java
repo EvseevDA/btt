@@ -70,9 +70,6 @@ interface RegistrationRequestRepositoryCustom {
     /** Читает заявление с блокировкой на запись для переходов процесса. */
     Optional<RegistrationRequestProjection> findRegistrationRequestById(UUID id, boolean lock);
 
-    /** Проверяет право пользователя представлять организацию. */
-    boolean mayRepresent(UUID org, UUID user);
-
     /** Проверяет разрешение исполнителя по его ролям. */
     boolean hasPermission(UUID user, String permission);
 }

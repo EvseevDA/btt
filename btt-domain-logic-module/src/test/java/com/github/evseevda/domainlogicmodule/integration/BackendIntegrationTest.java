@@ -104,7 +104,7 @@ class BackendIntegrationTest {
     void organizationAndCarrierWorkflowsEnforcePermissionsAndApplyARevisedDecisionOnlyOnce()
             throws Exception {
         assertEquals(
-                List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10"),
+                List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11"),
                 db.sql(
                                 """
                 SELECT version FROM flyway_schema_history WHERE success AND version IS NOT NULL ORDER BY installed_rank
@@ -186,7 +186,7 @@ class BackendIntegrationTest {
         assertFalse(
                 db.sql(
                                 """
-                SELECT can_represent FROM transporter_organization_users WHERE organization_id = :org AND user_id = :user
+                SELECT membership_role = 'REPRESENTATIVE' FROM transporter_organization_users WHERE organization_id = :org AND user_id = :user
                 """)
                         .param("org", organization)
                         .param("user", teammate.id())
@@ -416,10 +416,61 @@ class BackendIntegrationTest {
                         + "/members/"
                         + member.id()
                         + "/permissions";
-        var delegation = Map.of("canRepresent", true, "canConfirmMembers", false);
+        var delegation =
+                Map.of("permissions", List.of("SUBMIT_INITIAL_REGISTRATION", "CONFIRM_MEMBERS"));
         expect(403, send("PUT", permissions, administrator.token(), delegation));
         expect(204, send("PUT", permissions, owner.token(), delegation));
-        expect(201, post("/registration-requests", member.token(), draft));
+        var delegatedDraft = expect(201, post("/registration-requests", member.token(), draft));
+        assertEquals(
+                "MEMBER",
+                expect(200, get("/session", member.token()))
+                        .path("organizations")
+                        .get(0)
+                        .path("role")
+                        .asText());
+        String membersPath = "/transporter-organizations/" + organization + "/members";
+        expect(403, get(membersPath, member.token()));
+        var newcomer = account(false);
+        UUID join =
+                id(
+                        expect(
+                                201,
+                                post(
+                                        "/organization-memberships",
+                                        newcomer.token(),
+                                        Map.of("organizationId", organization))),
+                        "id");
+        expect(200, get("/organization-requests/" + join, member.token()));
+        var pending = expect(200, get("/organization-requests?type=2&status=1", member.token()));
+        assertEquals(join, id(pending.get(0), "id"));
+        expect(
+                202,
+                post(
+                        "/organization-requests/" + join + "/decision",
+                        member.token(),
+                        Map.of("approved", true)));
+        organizations.handleJob("blm_organization_membership_approve", command(join));
+        String target = membersPath + "/" + newcomer.id();
+        expect(403, send("PUT", target + "/permissions", member.token(), delegation));
+        expect(403, send("PUT", target + "/representative", member.token(), null));
+        expect(403, send("PUT", target + "/representative", administrator.token(), null));
+        expect(204, send("PUT", target + "/representative", owner.token(), null));
+        assertEquals(
+                "REPRESENTATIVE",
+                expect(200, get("/session", newcomer.token()))
+                        .path("organizations")
+                        .get(0)
+                        .path("role")
+                        .asText());
+        expect(204, send("PUT", permissions, newcomer.token(), Map.of("permissions", List.of())));
+        expect(403, post("/registration-requests", member.token(), draft));
+        expect(
+                403,
+                post(
+                        "/registration-requests/" + id(delegatedDraft, "id") + "/submit",
+                        member.token(),
+                        null));
+        expect(201, post("/registration-requests", newcomer.token(), draft));
     }
 
     @Test
@@ -827,6 +878,51 @@ class BackendIntegrationTest {
                         "seatCodes",
                         List.of("A1", "A2"));
         expect(403, post("/trips", passenger.token(), trip));
+        var member = account(false);
+        UUID join =
+                id(
+                        expect(
+                                201,
+                                post(
+                                        "/organization-memberships",
+                                        member.token(),
+                                        Map.of("organizationId", organization))),
+                        "id");
+        expect(
+                202,
+                post(
+                        "/organization-requests/" + join + "/decision",
+                        owner.token(),
+                        Map.of("approved", true)));
+        organizations.handleJob("blm_organization_membership_approve", command(join));
+        String permissionsPath =
+                "/transporter-organizations/"
+                        + organization
+                        + "/members/"
+                        + member.id()
+                        + "/permissions";
+        expect(
+                204,
+                send(
+                        "PUT",
+                        permissionsPath,
+                        owner.token(),
+                        Map.of("permissions", List.of("CONFIRM_MEMBERS"))));
+        expect(403, post("/trips", member.token(), trip));
+        expect(
+                204,
+                send(
+                        "PUT",
+                        permissionsPath,
+                        owner.token(),
+                        Map.of("permissions", List.of("PUBLISH_TRIPS"))));
+        UUID delegatedTripId = id(expect(201, post("/trips", member.token(), trip)), "id");
+        db.sql("UPDATE trip SET status = 3 WHERE id = :tripId")
+                .param("tripId", delegatedTripId)
+                .update();
+        expect(204, send("PUT", permissionsPath, owner.token(), Map.of("permissions", List.of())));
+        expect(403, post("/trips", member.token(), trip));
+
         var duplicateSeats = new java.util.HashMap<String, Object>(trip);
         duplicateSeats.put("seatCodes", List.of("A1", " A1 "));
         expect(400, post("/trips", owner.token(), duplicateSeats));
@@ -874,8 +970,8 @@ class BackendIntegrationTest {
         assertEquals(owner.id(), id(profile.path("account"), "id"));
         assertEquals(1, profile.path("organizations").size());
         assertEquals(organization, id(profile.path("organizations").get(0), "id"));
-        assertTrue(profile.path("organizations").get(0).path("canRepresent").asBoolean());
-        assertTrue(profile.path("organizations").get(0).path("canConfirmMembers").asBoolean());
+        assertEquals("REPRESENTATIVE", profile.path("organizations").get(0).path("role").asText());
+        assertEquals(5, profile.path("organizations").get(0).path("permissions").size());
         assertTrue(expect(200, get("/session", outsider.token())).path("organizations").isEmpty());
         String members = "/transporter-organizations/" + organization + "/members";
         expect(403, get(members, outsider.token()));

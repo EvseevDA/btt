@@ -3,6 +3,8 @@ package com.github.evseevda.domainlogicmodule.organization.repository;
 import com.github.evseevda.domainlogic.model.OrganizationRequestDto;
 import com.github.evseevda.domainlogic.model.RegisterOrganization;
 import com.github.evseevda.domainlogicmodule.organization.domain.OrganizationMembershipEntity;
+import com.github.evseevda.domainlogicmodule.organization.domain.OrganizationPermission;
+import com.github.evseevda.domainlogicmodule.organization.domain.OrganizationRole;
 import com.github.evseevda.domainlogicmodule.organization.domain.OrganizationRequestEntity;
 import com.github.evseevda.domainlogicmodule.organization.domain.OrganizationRequestStatus;
 import com.github.evseevda.domainlogicmodule.organization.domain.OrganizationRequestType;
@@ -86,17 +88,6 @@ class OrganizationRequestRepositoryCustomImpl extends JpaQueries
                         getCurrentUtcDateTime()));
     }
 
-    /** Меняет полномочия участника, если тот состоит в организации. */
-    @Override
-    public int updatePermissions(UUID organization, UUID user, boolean represent, boolean confirm) {
-        var member = member(organization, user);
-        if (member == null) {
-            return 0;
-        }
-        member.changePermissions(represent, confirm);
-        return 1;
-    }
-
     /** Читает доступные пользователю заявки с фильтрами по виду и состоянию. */
     @Override
     public List<OrganizationRequestDto> findAllVisibleRequests(
@@ -108,13 +99,14 @@ class OrganizationRequestRepositoryCustomImpl extends JpaQueries
                 select r from OrganizationRequestEntity r
                 where (r.applicantId = :actor or (r.type = REGISTRATION and :mayReview = true)
                     or (r.type = MEMBERSHIP and exists (select m from OrganizationMembershipEntity m
-                        where m.id.organizationId = r.organizationId and m.id.userId = :actor and m.canConfirmMembers)))
+                        where m.id.organizationId = r.organizationId and m.id.userId = :actor and (m.role = REPRESENTATIVE or :permission member of m.permissions))))
                   and (:kind is null or r.type = :kind) and (:state is null or r.status = :state)
                 order by r.createdAt desc, r.id
                 """,
                         OrganizationRequestEntity.class)
                 .setParameter("actor", actor)
                 .setParameter("mayReview", mayReview)
+                .setParameter("permission", OrganizationPermission.CONFIRM_MEMBERS)
                 .setParameter("kind", kind)
                 .setParameter("state", state)
                 .setFirstResult(offset)
@@ -167,8 +159,9 @@ class OrganizationRequestRepositoryCustomImpl extends JpaQueries
             persistAndFlush(
                     new OrganizationMembershipEntity(
                             new OrganizationMembershipEntity.Key(organization, user),
-                            firstRepresentative,
-                            firstRepresentative));
+                            firstRepresentative
+                                    ? OrganizationRole.REPRESENTATIVE
+                                    : OrganizationRole.MEMBER));
         }
     }
 
@@ -176,7 +169,8 @@ class OrganizationRequestRepositoryCustomImpl extends JpaQueries
     @Override
     public boolean mayConfirm(UUID organization, UUID user) {
         var membership = member(organization, user);
-        return membership != null && membership.isCanConfirmMembers();
+        return membership != null
+                && membership.hasPermission(OrganizationPermission.CONFIRM_MEMBERS);
     }
 
     /** Читает заявку и при необходимости блокирует её для принятия решения. */

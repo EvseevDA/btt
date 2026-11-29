@@ -61,7 +61,7 @@ class RegistrationHistoryRepositoryCustomImpl extends JpaQueries
                 where (r.applicantContact.id = :actor or r.executor.id = :actor or (:reviews = true and r.type in :types)
                     or (r.type <> CANCELLATION_BY_PORTAL_ADMINISTRATION and exists (
                         select m.id from OrganizationMembershipEntity m where m.id.organizationId = r.organization.id
-                        and m.id.userId = :actor and m.canRepresent)))
+                        and m.id.userId = :actor and m.role = REPRESENTATIVE)))
                   and (:transporter is null or r.transporter.id = :transporter)
                   and (:type is null or r.type = :type)
                   and (:state is null or r.status = :state)
@@ -225,7 +225,7 @@ class RegistrationHistoryRepositoryCustomImpl extends JpaQueries
                 em.find(
                         OrganizationMembershipEntity.class,
                         new OrganizationMembershipEntity.Key(organization, actor));
-        return member != null && member.isCanRepresent();
+        return member != null && member.isRepresentative();
     }
 
     private static RegistrationCertificateVersionDto toDto(

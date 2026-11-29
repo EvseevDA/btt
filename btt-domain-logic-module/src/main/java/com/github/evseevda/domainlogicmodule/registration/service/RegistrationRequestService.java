@@ -19,6 +19,9 @@ import com.github.evseevda.domainlogic.model.DecisionDto;
 import com.github.evseevda.domainlogic.model.IssueDecision;
 import com.github.evseevda.domainlogic.model.TransporterRequestDto;
 import com.github.evseevda.domainlogicmodule.identity.security.CurrentAccount;
+import com.github.evseevda.domainlogicmodule.organization.domain.OrganizationMembershipEntity;
+import com.github.evseevda.domainlogicmodule.organization.domain.OrganizationPermission;
+import com.github.evseevda.domainlogicmodule.organization.repository.OrganizationMembershipRepository;
 import com.github.evseevda.domainlogicmodule.registration.repository.RegistrationRequestRepository.RegistrationRequestProjection;
 import com.github.evseevda.domainlogicmodule.registration.repository.RegistrationRequestRepository;
 import com.github.evseevda.domainlogicmodule.workflow.BpmnEventNames;
@@ -42,15 +45,18 @@ public class RegistrationRequestService implements WorkflowJobHandler {
     private final RegistrationRequestRepository repository;
     private final WorkflowCommands workflow;
     private final RegistrationSnapshotService snapshots;
+    private final OrganizationMembershipRepository memberships;
 
     /** Создаёт сервис переходов с журналом команд и сервисом снимков перевозчика. */
     public RegistrationRequestService(
             RegistrationRequestRepository repository,
             WorkflowCommands workflow,
-            RegistrationSnapshotService snapshots) {
+            RegistrationSnapshotService snapshots,
+            OrganizationMembershipRepository memberships) {
         this.repository = repository;
         this.workflow = workflow;
         this.snapshots = snapshots;
+        this.memberships = memberships;
     }
 
     /**
@@ -69,7 +75,7 @@ public class RegistrationRequestService implements WorkflowJobHandler {
             if (organization == null || transporter != null) {
                 bad("Укажите организацию и данные нового перевозчика");
             }
-            requireRepresentation(organization, actor);
+            requireSubmissionPermission(organization, actor, type);
             data = snapshots.validateAndSerializeTransporterSnapshot(form.getTransporterData());
         } else {
             if (transporter == null) {
@@ -87,7 +93,7 @@ public class RegistrationRequestService implements WorkflowJobHandler {
             if (type == 4) {
                 CurrentAccount.requirePermission(getPermissionName(type, "submit"));
             } else {
-                requireRepresentation(organization, actor);
+                requireSubmissionPermission(organization, actor, type);
             }
             if (current.status() != 1) {
                 conflict("Перевозчик не зарегистрирован");
@@ -114,7 +120,8 @@ public class RegistrationRequestService implements WorkflowJobHandler {
         if (type == 4) {
             CurrentAccount.requirePermission(getPermissionName(type, "submit"));
         } else {
-            requireRepresentation(request.dto().getOrganizationId(), CurrentAccount.getUserId());
+            requireSubmissionPermission(
+                    request.dto().getOrganizationId(), CurrentAccount.getUserId(), type);
         }
         UUID transporter = request.dto().getTransporterId();
         if (transporter != null) {
@@ -334,8 +341,21 @@ public class RegistrationRequestService implements WorkflowJobHandler {
         }
     }
 
-    private void requireRepresentation(UUID org, UUID user) {
-        boolean allowed = repository.mayRepresent(org, user);
+    private void requireSubmissionPermission(UUID organizationId, UUID userId, int type) {
+        var permission =
+                switch (type) {
+                    case 1 -> OrganizationPermission.SUBMIT_INITIAL_REGISTRATION;
+                    case 2 -> OrganizationPermission.SUBMIT_AMENDMENT;
+                    case 3 -> OrganizationPermission.SUBMIT_CANCELLATION;
+                    default ->
+                            throw new IllegalArgumentException(
+                                    "Unknown organization request type " + type);
+                };
+        boolean allowed =
+                memberships
+                        .findById(new OrganizationMembershipEntity.Key(organizationId, userId))
+                        .filter(member -> member.hasPermission(permission))
+                        .isPresent();
         if (!allowed) {
             forbidden();
         }

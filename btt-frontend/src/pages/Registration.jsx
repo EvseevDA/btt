@@ -3,7 +3,7 @@ import { dateTime, listAll, post, query } from '../api'
 import { Badge, Empty, Field, PageTitle, Pager, Resource, Status } from '../ui'
 import { useAction, useResource } from '../hooks'
 import { values } from '../api'
-import { requestTypes } from '../permissions'
+import { hasOrganizationPermission, requestTypes, submissionPermission } from '../permissions'
 import { OrganizationPicker } from './Auth'
 
 const statuses = { 0: 'Черновик', 1: 'Подано', 2: 'На рассмотрении', 3: 'Одобрено', 4: 'Отклонено',
@@ -61,7 +61,7 @@ function CarrierOptions({ api, kinds, organization }) {
 }
 
 export function CreateRegistration({ api, session, kinds, type }) {
-  const orgs = session.organizations.filter(org => org.canRepresent)
+  const orgs = session.organizations.filter(org => hasOrganizationPermission(org, submissionPermission[type]))
   const [organization, setOrganization] = useState(orgs.length === 1 && type !== 4 ? orgs[0].id : '')
   const [licenses, setLicenses] = useState([])
   const [nextKey, setNextKey] = useState(0)

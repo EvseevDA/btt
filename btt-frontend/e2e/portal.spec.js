@@ -115,9 +115,16 @@ test('registration, delegated carrier operations and passenger booking through t
     await open(owner, '#/organizations')
     await owner.getByRole('link', { name: 'Сотрудники и права' }).click()
     const employeeCard = owner.locator('form').filter({ hasText: employeeAccount.fullName })
-    await employeeCard.getByRole('checkbox', { name: 'Представлять организацию' }).check()
+    for (const permission of ['Подавать заявления на регистрацию', 'Подавать заявления на изменение',
+      'Подавать заявления на отмену', 'Публиковать рейсы']) {
+      await employeeCard.getByRole('checkbox', { name: permission }).check()
+    }
     await employeeCard.getByRole('button', { name: 'Сохранить полномочия' }).click()
     await expect(employeeCard.getByRole('status')).toHaveText('Полномочия сохранены.')
+    const permissionsPage = new URL(owner.url()).hash
+    await open(employee, permissionsPage)
+    await expect(employee.getByText('Управлять правами могут представители этой организации.')).toBeVisible()
+    await expect(named(employee, 'Назначить представителем')).toHaveCount(0)
 
     await open(admin, '#/admin')
     await named(admin, 'Добавить сотрудника').click()
@@ -248,6 +255,15 @@ test('registration, delegated carrier operations and passenger booking through t
     employee.once('dialog', dialog => dialog.accept())
     await named(employee, 'Отозвать заявление').click()
     await expect(status(employee, 'Отозвано')).toBeVisible()
+    await open(owner, permissionsPage)
+    const memberCard = owner.locator('form').filter({ hasText: employeeAccount.fullName })
+    owner.once('dialog', dialog => dialog.accept())
+    await memberCard.getByRole('button', { name: 'Назначить представителем' }).click()
+    await expect(memberCard.getByText('Представитель организации', { exact: true })).toBeVisible()
+    await employee.reload()
+    await open(employee, permissionsPage)
+    await expect(employee.getByRole('heading', { name: 'Сотрудники и права' })).toBeVisible()
+    await expect(employee.getByText('Все полномочия в организации.').first()).toBeVisible()
     expect(errors).toEqual([])
   } finally {
     await Promise.all(contexts.map(context => context.close()))

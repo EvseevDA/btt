@@ -1,9 +1,10 @@
 package com.github.evseevda.domainlogicmodule.catalog.resource;
 
 import com.github.evseevda.domainlogic.api.CatalogApi;
-import com.github.evseevda.domainlogic.model.CreateRoute;
+import com.github.evseevda.domainlogic.model.OrganizationMembershipOption;
 import com.github.evseevda.domainlogic.model.RouteDto;
 import com.github.evseevda.domainlogic.model.TransportKindDto;
+import com.github.evseevda.domainlogic.model.TransportPointDto;
 import com.github.evseevda.domainlogic.model.TransporterDto;
 import com.github.evseevda.domainlogic.model.TransporterLicenseDto;
 import com.github.evseevda.domainlogic.model.TransporterOrganizationDto;
@@ -108,6 +109,16 @@ public class CatalogController implements CatalogApi {
                 : ResponseEntity.ok(service.findAllOrganizations(search, offset, limit));
     }
 
+    /** Ищет организацию по реквизитам для заявки на вступление. */
+    @Override
+    public ResponseEntity<List<OrganizationMembershipOption>> findOrganizationMembershipOptions(
+            String search, Integer offset, Integer limit) {
+        var service = organizations.getIfAvailable();
+        return service == null
+                ? ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build()
+                : ResponseEntity.ok(service.findMembershipOptions(search, offset, limit));
+    }
+
     /** Возвращает перевозчиков с фильтрами по организации и виду транспорта. */
     @Override
     public ResponseEntity<List<TransporterDto>> listTransporters(
@@ -120,12 +131,13 @@ public class CatalogController implements CatalogApi {
                                 organizationId, transportKindId, offset, limit));
     }
 
-    /** Сохраняет запись, созданную уполномоченным пользователем. */
+    /** Возвращает справочные пункты для выбранного вида транспорта. */
     @Override
-    public ResponseEntity<RouteDto> createRoute(CreateRoute form) {
+    public ResponseEntity<List<TransportPointDto>> listTransportPoints(
+            UUID transportKindId, Integer offset, Integer limit) {
         var service = services.getIfAvailable();
         return service == null
                 ? ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build()
-                : ResponseEntity.status(HttpStatus.CREATED).body(service.createRoute(form));
+                : ResponseEntity.ok(service.findAllTransportPoints(transportKindId, offset, limit));
     }
 }

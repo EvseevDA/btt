@@ -15,9 +15,14 @@ public interface OrganizationRepository extends JpaRepository<TransporterOrganiz
     /** Ищет организации по части названия или точным реквизитам. */
     @Query(
             """
-            select o from TransporterOrganizationEntity o where :search = '' or
-                locate(lower(:search), lower(o.name)) > 0 or o.inn = :search or o.ogrn = :search
+            select o from TransporterOrganizationEntity o
+            where (:search = '' or locate(lower(:search), lower(o.name)) > 0
+                or o.inn = :search or o.ogrn = :search)
+            and (:memberId is null or exists (
+                select m from OrganizationMembershipEntity m
+                where m.id.organizationId = o.id and m.id.userId = :memberId
+            ))
             order by o.name, o.id
             """)
-    List<TransporterOrganizationEntity> findAllMatchingSearch(String search, Pageable page);
+    List<TransporterOrganizationEntity> findAllMatchingSearch(String search, UUID memberId, Pageable page);
 }

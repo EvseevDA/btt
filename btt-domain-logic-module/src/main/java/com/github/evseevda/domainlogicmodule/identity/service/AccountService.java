@@ -3,6 +3,7 @@ package com.github.evseevda.domainlogicmodule.identity.service;
 import com.github.evseevda.domainlogic.model.RegisterUser;
 import com.github.evseevda.domainlogic.model.RoleDto;
 import com.github.evseevda.domainlogic.model.UserAccountDto;
+import com.github.evseevda.domainlogicmodule.identity.domain.AccountType;
 import com.github.evseevda.domainlogicmodule.identity.repository.AccountRepository;
 import com.github.evseevda.domainlogicmodule.identity.security.CurrentAccount;
 import java.time.Clock;
@@ -35,16 +36,26 @@ public class AccountService {
     @Transactional
     public UserAccountDto registerUser(RegisterUser input) {
         var roles = input.getRoleNames();
+        var type =
+                input.getAccountType() == null
+                        ? AccountType.PASSENGER
+                        : AccountType.valueOf(input.getAccountType().name());
         if (roles != null && !roles.isEmpty()) {
             CurrentAccount.getUserId();
             CurrentAccount.requirePermission("account.staff.create");
+            if (type == AccountType.ORGANIZATION) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST, "Для сотрудника портала используются служебные роли");
+            }
+            type = AccountType.PORTAL_STAFF;
         }
         UUID id =
                 createAccount(
                         input.getUsername(),
                         input.getEmail(),
                         input.getFullName(),
-                        input.getPassword());
+                        input.getPassword(),
+                        type);
         if (roles != null) {
             roles.stream().distinct().forEach(role -> assignRole(id, role));
         }
@@ -58,7 +69,8 @@ public class AccountService {
         boolean exists = repository.existsPortalAdministrator();
         if (!exists) {
             assignRole(
-                    createAccount(username, email, "Администратор портала", password),
+                    createAccount(
+                            username, email, "Администратор портала", password, AccountType.PORTAL_STAFF),
                     "PORTAL_ADMIN");
         }
     }
@@ -76,7 +88,17 @@ public class AccountService {
         return repository.findAllRolesByUserId(userId, limit, offset);
     }
 
-    private UUID createAccount(String username, String email, String fullName, String password) {
+    /** Возвращает текущего пользователя, если его аккаунт нужного типа. */
+    public UUID requireAccountType(AccountType type) {
+        UUID id = CurrentAccount.getUserId();
+        if (!repository.existsByIdAndAccountType(id, type)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        }
+        return id;
+    }
+
+    private UUID createAccount(
+            String username, String email, String fullName, String password, AccountType type) {
         if (username.isBlank()
                 || email.isBlank()
                 || fullName.isBlank()
@@ -93,6 +115,7 @@ public class AccountService {
                     email.strip().toLowerCase(Locale.ROOT),
                     fullName.strip(),
                     passwords.encode(password),
+                    type,
                     LocalDateTime.now(Clock.systemUTC()));
         } catch (DataIntegrityViolationException ex) {
             throw new ResponseStatusException(

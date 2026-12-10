@@ -1,8 +1,9 @@
 import { useCallback, useState } from 'react'
 import { post, query } from '../api'
-import { Field, PageTitle, Resource, Status } from '../ui'
+import { Empty, Field, PageTitle, Resource, Status } from '../ui'
 import { useAction, useResource } from '../hooks'
 import { values } from '../api'
+import { isOrganizationAccount } from '../permissions'
 
 export function OrganizationFields() {
   return <div className="fields">
@@ -14,10 +15,12 @@ export function OrganizationFields() {
   </div>
 }
 
-export function OrganizationPicker({ api, excluded = [], onSelect }) {
+export function OrganizationPicker({ api, endpoint = '/organization-membership-options', excluded = [], onSelect }) {
   const [search, setSearch] = useState('')
   const [offset, setOffset] = useState(0)
-  const load = useCallback(signal => api('/transporter-organizations' + query({ search: search.trim(), offset, limit: 30 }), { signal }), [api, search, offset])
+  const load = useCallback(signal => search.trim()
+    ? api(endpoint + query({ search: search.trim(), offset, limit: 30 }), { signal })
+    : Promise.resolve([]), [api, endpoint, search, offset])
   const matches = useResource(load)
   return <>
     <Field label="Найти организацию по названию или ИНН">
@@ -30,7 +33,7 @@ export function OrganizationPicker({ api, excluded = [], onSelect }) {
           {data.filter(item => !excluded.includes(item.id)).map(item => <option key={item.id} value={item.id}>{item.name} · ИНН {item.inn}</option>)}
         </select>
       </Field>
-      {data.length === 0 && <p className="muted">По этому запросу ничего не найдено.</p>}
+      {search.trim() && data.length === 0 && <p className="muted">По этому запросу ничего не найдено.</p>}
       {(offset > 0 || data.length === 30) && <div className="actions">
         <button type="button" className="secondary" disabled={!offset} onClick={() => { setOffset(offset - 30); onSelect?.('') }}>Назад</button>
         <button type="button" className="secondary" disabled={data.length < 30} onClick={() => { setOffset(offset + 30); onSelect?.('') }}>Далее</button>
@@ -62,10 +65,14 @@ const types = {
   employee: 'Сотрудник организации',
 }
 
-export function Signup({ publicApi, login, api, signedIn, refreshSession }) {
-  const [type, setType] = useState('passenger')
+export function Signup({ publicApi, login, api, signedIn, session, refreshSession }) {
+  const [type, setType] = useState(signedIn ? 'employee' : 'passenger')
   const [created, setCreated] = useState(false)
   const action = useAction()
+  if (signedIn && !session.data && !action.busy) return <Resource value={session}>{() => null}</Resource>
+  if (signedIn && session.data && !isOrganizationAccount(session.data)) {
+    return <Empty>Вы уже вошли. <a href="#/trips">Найти рейс</a></Empty>
+  }
   async function submit(event) {
     const { username, password, email, fullName, organizationId, ...organization } = values(event)
     const selected = type
@@ -73,7 +80,8 @@ export function Signup({ publicApi, login, api, signedIn, refreshSession }) {
       let requestApi = api
       if (!signedIn) {
         if (!created) {
-          await post(publicApi, '/users', { username, password, email, fullName })
+          await post(publicApi, '/users', { username, password, email, fullName,
+            accountType: selected === 'passenger' ? 'PASSENGER' : 'ORGANIZATION' })
           setCreated(true)
         }
         requestApi = await login(username, password)

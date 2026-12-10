@@ -57,6 +57,7 @@ button.danger:hover:not(:disabled) { background: #79272a; }
 .topbar nav a { color: #e5edf3; padding: .4rem .55rem; text-decoration: none; border-radius: .35rem; }
 .topbar nav a:hover, .topbar nav a[aria-current="page"] { background: #30475d; color: #fff; }
 .account { display: flex; gap: .6rem; align-items: center; font-size: .875rem; }
+.account a { color: #e5edf3; }
 .account span { max-width: 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .logout { min-height: 2rem; padding: .2rem .6rem; background: transparent; border-color: #8395a4; }
 .container { width: min(100% - 2rem, 75rem); margin: 0 auto; padding: clamp(1.25rem, 4vw, 3rem) 0 4rem; }

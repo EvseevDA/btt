@@ -2,19 +2,48 @@ name: btt
 
 services:
   zeebe:
-    image: camunda/zeebe:8.8.48
+    image: camunda/camunda:8.8.48
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${BTT_OPERATE_PORT:-8088}:8080"
     environment:
-      CAMUNDA_DATABASE_TYPE: none
-      CAMUNDA_DATA_SECONDARYSTORAGE_TYPE: none
+      CAMUNDA_DATA_SECONDARYSTORAGE_TYPE: elasticsearch
+      CAMUNDA_DATA_SECONDARYSTORAGE_ELASTICSEARCH_URL: http://elasticsearch:9200
+      CAMUNDA_DATABASE_INDEX_NUMBEROFREPLICAS: "0"
+      CAMUNDA_SECURITY_AUTHENTICATION_METHOD: basic
       CAMUNDA_SECURITY_AUTHENTICATION_UNPROTECTEDAPI: "true"
       CAMUNDA_SECURITY_AUTHORIZATIONS_ENABLED: "false"
+      CAMUNDA_SECURITY_INITIALIZATION_USERS_0_USERNAME: demo
+      CAMUNDA_SECURITY_INITIALIZATION_USERS_0_PASSWORD: demo
+      CAMUNDA_SECURITY_INITIALIZATION_USERS_0_NAME: Demo User
+      CAMUNDA_SECURITY_INITIALIZATION_USERS_0_EMAIL: demo@example.test
+      CAMUNDA_SECURITY_INITIALIZATION_DEFAULTROLES_ADMIN_USERS_0: demo
     volumes:
-      - btt_zeebe_data:/usr/local/zeebe/data
+      - btt_zeebe_data:/usr/local/camunda/data
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:9600/actuator/health/readiness"]
-      interval: 3s
+      interval: 5s
       timeout: 3s
-      retries: 25
+      retries: 30
+      start_period: 20s
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.17.10
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
+    volumes:
+      - btt_elasticsearch_data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=2s"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
 
 volumes:
   btt_zeebe_data:
+  btt_elasticsearch_data:

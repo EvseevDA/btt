@@ -121,12 +121,39 @@ paths:
           "$ref": "#/components/responses/NotFound"
         '501':
           "$ref": "#/components/responses/NotImplemented"
+  /api/v1/organization-membership-options:
+    get:
+      tags: [Catalog]
+      operationId: findOrganizationMembershipOptions
+      summary: Поиск организации для заявки на вступление
+      parameters:
+      - name: search
+        in: query
+        required: true
+        schema: {type: string, minLength: 1, maxLength: 255}
+      - name: offset
+        in: query
+        schema: {type: integer, minimum: 0, default: 0}
+      - name: limit
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+      responses:
+        '200':
+          description: Краткие сведения для выбора организации
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/OrganizationMembershipOption'}
+        '403':
+          $ref: '#/components/responses/Forbidden'
   "/api/v1/transporter-organizations":
     get:
       tags:
       - Catalog
       operationId: listTransporterOrganizations
       summary: Организации перевозчиков
+      description: Администратор видит все организации, организационный аккаунт только свои.
       parameters:
       - name: search
         in: query
@@ -160,6 +187,8 @@ paths:
                   "$ref": "#/components/schemas/TransporterOrganizationDto"
         '400':
           "$ref": "#/components/responses/BadRequest"
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '501':
           "$ref": "#/components/responses/NotImplemented"
   "/api/v1/transporter-organizations/{id}":
@@ -186,6 +215,8 @@ paths:
           "$ref": "#/components/responses/BadRequest"
         '404':
           "$ref": "#/components/responses/NotFound"
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '501':
           "$ref": "#/components/responses/NotImplemented"
   "/api/v1/transport-kinds":
@@ -369,23 +400,32 @@ paths:
           "$ref": "#/components/responses/BadRequest"
         '501':
           "$ref": "#/components/responses/NotImplemented"
-    post:
+  /api/v1/transport-points:
+    get:
       tags: [Catalog]
-      operationId: createRoute
-      summary: Добавить маршрут
-      requestBody:
+      operationId: listTransportPoints
+      summary: Пункты отправления и назначения для вида транспорта
+      parameters:
+      - name: transportKindId
+        in: query
         required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/CreateRoute'}
+        schema: {type: string, format: uuid}
+      - name: offset
+        in: query
+        schema: {type: integer, minimum: 0, default: 0}
+      - name: limit
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 100, default: 20}
       responses:
-        '201':
-          description: Маршрут создан
+        '200':
+          description: Страница справочных пунктов
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/RouteDto'}
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/TransportPointDto'}
         '400': {$ref: '#/components/responses/BadRequest'}
-        '404': {$ref: '#/components/responses/NotFound'}
+        '501': {$ref: '#/components/responses/NotImplemented'}
   "/api/v1/routes/{id}":
     get:
       tags:
@@ -496,6 +536,7 @@ paths:
     post:
       tags: [Trips]
       operationId: createTrip
+      description: Публикует рейс и создаёт его маршрут из двух различных справочных пунктов вида транспорта перевозчика.
       summary: Запланировать рейс
       requestBody:
         required: true
@@ -993,6 +1034,8 @@ paths:
                   "$ref": "#/components/schemas/TicketDto"
         '400':
           "$ref": "#/components/responses/BadRequest"
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '501':
           "$ref": "#/components/responses/NotImplemented"
     post:
@@ -1020,6 +1063,8 @@ paths:
           "$ref": "#/components/responses/NotFound"
         '409':
           "$ref": "#/components/responses/Conflict"
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '501':
           "$ref": "#/components/responses/NotImplemented"
   "/api/v1/tickets/{id}":
@@ -1046,6 +1091,8 @@ paths:
           "$ref": "#/components/responses/BadRequest"
         '404':
           "$ref": "#/components/responses/NotFound"
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '501':
           "$ref": "#/components/responses/NotImplemented"
   "/api/v1/tickets/{ticketId}/cancel":
@@ -1075,6 +1122,8 @@ paths:
           "$ref": "#/components/responses/NotFound"
         '409':
           "$ref": "#/components/responses/Conflict"
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '501':
           "$ref": "#/components/responses/NotImplemented"
   "/api/v1/organization-registrations":
@@ -1098,6 +1147,8 @@ paths:
           "$ref": "#/components/responses/NotFound"
         '409':
           "$ref": "#/components/responses/Conflict"
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '501':
           "$ref": "#/components/responses/NotImplemented"
   "/api/v1/organization-memberships":
@@ -1121,6 +1172,8 @@ paths:
           "$ref": "#/components/responses/NotFound"
         '409':
           "$ref": "#/components/responses/Conflict"
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '501':
           "$ref": "#/components/responses/NotImplemented"
   "/api/v1/organization-requests/{requestId}":
@@ -1449,31 +1502,38 @@ components:
         permissions:
           type: array
           items: {$ref: '#/components/schemas/OrganizationPermissionCode'}
+    SessionAccountType:
+      type: string
+      enum: [PASSENGER, ORGANIZATION, PORTAL_STAFF]
+    RegistrationAccountType:
+      type: string
+      enum: [PASSENGER, ORGANIZATION]
     SessionDto:
       type: object
-      required: [account, permissions, organizations]
+      required: [account, accountType, permissions, organizations]
       properties:
         account: {$ref: '#/components/schemas/AccountSummary'}
+        accountType: {$ref: '#/components/schemas/SessionAccountType'}
         permissions:
           type: array
           items: {type: string}
         organizations:
           type: array
           items: {$ref: '#/components/schemas/SessionOrganizationDto'}
-    CreateRoute:
+    TransportPointDto:
       type: object
-      required: [source, dest, duration, transportKindId]
+      required: [id, city, name]
       properties:
-        source: {type: string, minLength: 1, maxLength: 255}
-        dest: {type: string, minLength: 1, maxLength: 255}
-        duration: {type: integer, minimum: 1}
-        transportKindId: {type: string, format: uuid}
+        id: {type: string, format: uuid}
+        city: {type: string}
+        name: {type: string}
     CreateTrip:
       type: object
-      required: [transporterId, routeId, departureAt, arrivalAt, basePrice, seatCodes]
+      required: [transporterId, departurePointId, destinationPointId, departureAt, arrivalAt, basePrice, seatCodes]
       properties:
         transporterId: {type: string, format: uuid}
-        routeId: {type: string, format: uuid}
+        departurePointId: {type: string, format: uuid}
+        destinationPointId: {type: string, format: uuid}
         departureAt: {type: string, format: date-time}
         arrivalAt: {type: string, format: date-time}
         basePrice: {type: number, minimum: 0, maximum: 9999999999.99, multipleOf: 0.01}
@@ -1541,6 +1601,7 @@ components:
         id: {type: string, format: uuid}
         applicantId: {type: string, format: uuid}
         organizationId: {type: string, format: uuid}
+        organizationName: {type: string}
         type: {type: integer, description: '1 — подключение, 2 — присоединение'}
         status: {type: integer, description: '1 — на проверке, 2 — одобрено, 3 — отклонено'}
         organizationData: {"$ref": "#/components/schemas/RegisterOrganization"}
@@ -1596,6 +1657,8 @@ components:
       - fullName
       - password
       properties:
+        accountType:
+          $ref: '#/components/schemas/RegistrationAccountType'
         password:
           type: string
           format: password
@@ -1659,6 +1722,13 @@ components:
           type: string
           maxLength: 255
           nullable: true
+    OrganizationMembershipOption:
+      type: object
+      required: [id, name, inn]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        inn: {type: string}
     TransporterOrganizationDto:
       type: object
       required:
@@ -1770,6 +1840,14 @@ components:
       - duration
       - transportKindId
       properties:
+        departurePointId:
+          type: string
+          format: uuid
+          description: Идентификатор справочного пункта отправления для новых маршрутов.
+        destinationPointId:
+          type: string
+          format: uuid
+          description: Идентификатор справочного пункта назначения для новых маршрутов.
         id:
           type: string
           format: uuid
@@ -1790,6 +1868,7 @@ components:
     TripDto:
       type: object
       required:
+      - carrierName
       - id
       - routeId
       - transporterId
@@ -1797,6 +1876,7 @@ components:
       - arrivalAt
       - status
       properties:
+        carrierName: {type: string}
         basePrice:
           type: number
           minimum: 0
@@ -2107,6 +2187,8 @@ components:
         message:
           type: string
   responses:
+    Forbidden:
+      description: Операция недоступна для текущего аккаунта
     NotImplemented:
       description: Операция пока не реализована
     BadRequest:

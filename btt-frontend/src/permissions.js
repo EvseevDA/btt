@@ -7,7 +7,23 @@ export const requestTypes = {
 
 export function canAdmin(permissions) {
   return permissions.some(permission => permission.startsWith('transporter.') ||
-    ['account.staff.create', 'organization.registration.decide', 'catalog.routes.create'].includes(permission))
+    ['account.staff.create', 'organization.registration.decide'].includes(permission))
+}
+
+export const isPassenger = session => session?.accountType === 'PASSENGER'
+export const isOrganizationAccount = session => session?.accountType === 'ORGANIZATION'
+export const canSeeAllOrganizations = session => Boolean(session?.permissions.includes('organization.registration.decide'))
+export const canUseCarrierOffice = session => isOrganizationAccount(session) && session.organizations.length > 0
+
+export function canOpenSection(section, session) {
+  switch (section) {
+    case 'trips': return true
+    case 'tickets': return isPassenger(session)
+    case 'organizations': return isOrganizationAccount(session) || canSeeAllOrganizations(session)
+    case 'carrier': return canUseCarrierOffice(session)
+    case 'admin': return Boolean(session && canAdmin(session.permissions))
+    default: return false
+  }
 }
 
 export const organizationPermissions = {

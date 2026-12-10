@@ -104,7 +104,7 @@ class BackendIntegrationTest {
     void organizationAndCarrierWorkflowsEnforcePermissionsAndApplyARevisedDecisionOnlyOnce()
             throws Exception {
         assertEquals(
-                List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11"),
+                List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13"),
                 db.sql(
                                 """
                 SELECT version FROM flyway_schema_history WHERE success AND version IS NOT NULL ORDER BY installed_rank
@@ -112,9 +112,9 @@ class BackendIntegrationTest {
                         .query(String.class)
                         .list());
 
-        var applicant = account(false);
+        var applicant = organizationAccount();
         var admin = account(true);
-        var teammate = account(false);
+        var teammate = organizationAccount();
         expect(
                 403,
                 post(
@@ -315,7 +315,7 @@ class BackendIntegrationTest {
 
     @Test
     void duplicateOrganizationRequestIsBlockedAndRejectionAllowsResubmission() throws Exception {
-        var applicant = account(false);
+        var applicant = organizationAccount();
         var reviewer = account(true);
         var form = organizationForm();
         var first = expect(201, post("/organization-registrations", applicant.token(), form));
@@ -342,9 +342,9 @@ class BackendIntegrationTest {
     void anotherOrganizationCannotReviewMembershipAndARejectedRequestGrantsNoAccess()
             throws Exception {
         var administrator = account(true);
-        var owner = account(false);
-        var otherOwner = account(false);
-        var applicant = account(false);
+        var owner = organizationAccount();
+        var otherOwner = organizationAccount();
+        var applicant = organizationAccount();
         UUID organization = connect(owner, administrator);
         connect(otherOwner, administrator);
         UUID membership =
@@ -382,8 +382,8 @@ class BackendIntegrationTest {
     @Test
     void approvedMembershipNeedsExplicitDelegationToRepresentOrganization() throws Exception {
         var administrator = account(true);
-        var owner = account(false);
-        var member = account(false);
+        var owner = organizationAccount();
+        var member = organizationAccount();
         UUID organization = connect(owner, administrator);
         UUID membership =
                 id(
@@ -430,7 +430,7 @@ class BackendIntegrationTest {
                         .asText());
         String membersPath = "/transporter-organizations/" + organization + "/members";
         expect(403, get(membersPath, member.token()));
-        var newcomer = account(false);
+        var newcomer = organizationAccount();
         UUID join =
                 id(
                         expect(
@@ -503,7 +503,7 @@ class BackendIntegrationTest {
     @Test
     void approvedRefusalDoesNotCreateTransporterOrCertificate() throws Exception {
         var admin = account(true);
-        var owner = account(false);
+        var owner = organizationAccount();
         UUID organization = connect(owner, admin);
         UUID request = submit(1, owner, organization, null, kind());
         finalizeDecision(request, admin, 2, "blm_finalize_registration_refusal");
@@ -519,7 +519,7 @@ class BackendIntegrationTest {
     @Test
     void amendmentCreatesNewLicenseRecordsAndKeepsOldSnapshotReadable() throws Exception {
         var admin = account(true);
-        var owner = account(false);
+        var owner = organizationAccount();
         UUID organization = connect(owner, admin);
         UUID firstKind = kind();
         UUID secondKind = kind();
@@ -550,7 +550,7 @@ class BackendIntegrationTest {
     void bothCancellationProcessesRevokeTheOldCertificateVersionAndKeepHistory(int type)
             throws Exception {
         var admin = account(true);
-        var owner = account(false);
+        var owner = organizationAccount();
         UUID organization = connect(owner, admin);
         UUID transportKind = kind();
         UUID transporter = registerCarrier(owner, admin, organization, transportKind);
@@ -590,7 +590,7 @@ class BackendIntegrationTest {
     @ValueSource(ints = {1, 2, 6, 7})
     void onlyApplicantCanWithdrawAtEveryWaitingStage(int status) throws Exception {
         var admin = account(true);
-        var owner = account(false);
+        var owner = organizationAccount();
         UUID organization = connect(owner, admin);
         UUID request = submit(1, owner, organization, null, kind());
         String path = carrierPath(request);
@@ -746,6 +746,30 @@ class BackendIntegrationTest {
     }
 
     @Test
+    void ticketOperationsRequirePassengerAccountAndGuestsCanSearch() throws Exception {
+        var passenger = account(false);
+        var administrator = account(true);
+        var employee = organizationAccount();
+        UUID trip = scheduledTrip();
+        var publicTrip = expect(200, get("/trips/" + trip, null));
+        assertTrue(publicTrip.hasNonNull("carrierName"));
+        expect(200, get("/trips?bookableOnly=true", null));
+        expect(401, get("/tickets", null));
+        UUID ticket = id(expect(201, post("/tickets", passenger.token(), Map.of("tripId", trip))), "id");
+        assertEquals("PASSENGER", expect(200, get("/session", passenger.token())).path("accountType").asText());
+        assertEquals("PORTAL_STAFF", expect(200, get("/session", administrator.token())).path("accountType").asText());
+        assertEquals("ORGANIZATION", expect(200, get("/session", employee.token())).path("accountType").asText());
+        for (var account : List.of(administrator, employee)) {
+            expect(403, get("/tickets", account.token()));
+            expect(403, get("/tickets/" + ticket, account.token()));
+            expect(403, post("/tickets", account.token(), Map.of("tripId", trip)));
+            expect(403, post("/tickets/" + ticket + "/cancel", account.token(), null));
+        }
+        expect(403, post("/organization-registrations", passenger.token(), organizationForm()));
+        expect(403, get("/transporter-organizations", passenger.token()));
+    }
+
+    @Test
     void ticketListIsScopedToPassengerAndTrip() throws Exception {
         var first = account(false);
         var second = account(false);
@@ -815,8 +839,11 @@ class BackendIntegrationTest {
 
     @Test
     void approvedOrganizationIsSearchableByTaxNumber() throws Exception {
-        var owner = account(false);
-        UUID organization = connect(owner, account(true));
+        var owner = organizationAccount();
+        var administrator = account(true);
+        var applicant = organizationAccount();
+        UUID organization = connect(owner, administrator);
+        UUID otherOrganization = connect(organizationAccount(), administrator);
         String path = "/transporter-organizations";
         var details = expect(200, get(path + "/" + organization, owner.token()));
         String inn = details.path("inn").asText();
@@ -825,15 +852,41 @@ class BackendIntegrationTest {
         assertEquals(organization, id(matches.get(0), "id"));
         assertTrue(
                 expect(200, get(path + "?search=" + inn + "&offset=1", owner.token())).isEmpty());
+        expect(403, get(path + "/" + otherOrganization, owner.token()));
+        assertTrue(expect(200, get(path, applicant.token())).isEmpty());
+        var options = expect(200, get("/organization-membership-options?search=" + inn, applicant.token()));
+        assertEquals(organization, id(options.get(0), "id"));
+        assertFalse(options.get(0).has("legalAddress"));
+        expect(200, get(path + "/" + otherOrganization, administrator.token()));
+    }
+
+    @Test
+    void seededTransportPointsAreFilteredByTransportKindAndMultimodalPointsAppearInBothLists()
+            throws Exception {
+        var user = account(false);
+        var busPath = "/transport-points?transportKindId=" + catalogKind("Автобус");
+        var bus = expect(200, get(busPath, user.token()));
+        var train = expect(200, get("/transport-points?transportKindId=" + catalogKind("Поезд"), user.token()));
+        var air = expect(200, get("/transport-points?transportKindId=" + catalogKind("Самолёт"), user.token()));
+        var water = expect(200, get("/transport-points?transportKindId=" + catalogKind("Водный транспорт"), user.token()));
+        String kazan = "Транспортно-пересадочный узел «Казань-2»";
+        assertEquals(pointId(bus, kazan), pointId(train, kazan));
+        assertFalse(air.isEmpty());
+        pointId(air, "Аэропорт Шереметьево");
+        pointId(water, "Северный речной вокзал");
+        assertFalse(bus.toString().contains("Аэропорт Шереметьево"));
+        assertFalse(train.toString().contains("Аэропорт Шереметьево"));
+        assertFalse(water.toString().contains("Аэропорт Шереметьево"));
+        assertEquals(bus.get(1), expect(200, get(busPath + "&offset=1&limit=1", user.token())).get(0));
     }
 
     @Test
     void representativePublishesTripWithSeatsAndPassengerCanFindAndBookIt() throws Exception {
-        var owner = account(false);
+        var owner = organizationAccount();
         var admin = account(true);
         var passenger = account(false);
         UUID organization = connect(owner, admin);
-        UUID transportKind = kind();
+        UUID transportKind = catalogKind("Автобус");
         UUID transporter = registerCarrier(owner, admin, organization, transportKind);
         var registrations =
                 expect(
@@ -850,35 +903,29 @@ class BackendIntegrationTest {
                                                 + transporter,
                                         owner.token()))
                         .isEmpty());
-        var routeForm =
-                Map.of(
-                        "source",
-                        "Test Origin " + UUID.randomUUID(),
-                        "dest",
-                        "Test Destination",
-                        "duration",
-                        60,
-                        "transportKindId",
-                        transportKind);
-        expect(403, post("/routes", owner.token(), routeForm));
-        UUID route = id(expect(201, post("/routes", admin.token(), routeForm)), "id");
+        var points = expect(200, get("/transport-points?transportKindId=" + transportKind, owner.token()));
+        UUID origin = pointId(points, "Автовокзал «Центральный»");
+        UUID destination = pointId(points, "Автовокзал «Щербинки»");
+        expect(405, post("/routes", admin.token(), Map.of()));
         var departure = java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC).plusDays(1);
         var trip =
                 Map.of(
-                        "routeId",
-                        route,
+                        "departurePointId",
+                        origin,
+                        "destinationPointId",
+                        destination,
                         "transporterId",
                         transporter,
                         "departureAt",
                         departure.toString(),
                         "arrivalAt",
-                        departure.plusHours(1).toString(),
+                        departure.plusMinutes(59).plusSeconds(1).toString(),
                         "basePrice",
                         new BigDecimal("40.25"),
                         "seatCodes",
                         List.of("A1", "A2"));
         expect(403, post("/trips", passenger.token(), trip));
-        var member = account(false);
+        var member = organizationAccount();
         UUID join =
                 id(
                         expect(
@@ -916,7 +963,8 @@ class BackendIntegrationTest {
                         permissionsPath,
                         owner.token(),
                         Map.of("permissions", List.of("PUBLISH_TRIPS"))));
-        UUID delegatedTripId = id(expect(201, post("/trips", member.token(), trip)), "id");
+        var delegatedTrip = expect(201, post("/trips", member.token(), trip));
+        UUID delegatedTripId = id(delegatedTrip, "id");
         db.sql("UPDATE trip SET status = 3 WHERE id = :tripId")
                 .param("tripId", delegatedTripId)
                 .update();
@@ -930,12 +978,34 @@ class BackendIntegrationTest {
         expect(400, post("/trips", owner.token(), duplicateSeats));
         duplicateSeats.put("seatCodes", java.util.Arrays.asList("A1", null));
         expect(400, post("/trips", owner.token(), duplicateSeats));
-        var wrongRoute = new java.util.HashMap<String, Object>(trip);
-        wrongRoute.put("routeId", catalogRoute(kind(), "Other kind"));
-        expect(400, post("/trips", owner.token(), wrongRoute));
+        var invalidPoints = new java.util.HashMap<String, Object>(trip);
+        var airplane = catalogKind("Самолёт");
+        UUID sheremetyevo = pointId(
+                expect(200, get("/transport-points?transportKindId=" + airplane, admin.token())),
+                "Аэропорт Шереметьево");
+        invalidPoints.put("destinationPointId", sheremetyevo);
+        expect(400, post("/trips", owner.token(), invalidPoints));
+        invalidPoints.put("destinationPointId", origin);
+        expect(400, post("/trips", owner.token(), invalidPoints));
+        invalidPoints.put("destinationPointId", UUID.randomUUID());
+        expect(400, post("/trips", owner.token(), invalidPoints));
 
         var created = expect(201, post("/trips", owner.token(), trip));
         UUID tripId = id(created, "id");
+        UUID route = id(created, "routeId");
+        assertNotEquals(id(delegatedTrip, "routeId"), route);
+        var routeDto = expect(200, get("/routes/" + route, null));
+        assertEquals(origin, id(routeDto, "departurePointId"));
+        assertEquals(destination, id(routeDto, "destinationPointId"));
+        assertEquals("Москва, Автовокзал «Центральный»", routeDto.path("source").asText());
+        assertEquals("Нижний Новгород, Автовокзал «Щербинки»", routeDto.path("dest").asText());
+        assertEquals(60, routeDto.path("duration").asInt());
+        assertEquals(
+                0L,
+                db.sql("""
+                        select count(*) from route r where r.departure_point_id = :point
+                        and not exists (select 1 from trip t where t.route_id = r.id)
+                        """).param("point", origin).query(Long.class).single());
         assertEquals(2, created.path("availableSeats").asInt());
         assertEquals(
                 tripId,
@@ -962,7 +1032,7 @@ class BackendIntegrationTest {
     @Test
     void sessionExposesOnlyOwnMembershipsAndStaffDirectoryRequiresAssignmentPermission()
             throws Exception {
-        var owner = account(false);
+        var owner = organizationAccount();
         var admin = account(true);
         var outsider = account(false);
         UUID organization = connect(owner, admin);
@@ -1130,6 +1200,14 @@ class BackendIntegrationTest {
     }
 
     private Account account(boolean admin) throws Exception {
+        return registerAccount("PASSENGER", admin);
+    }
+
+    private Account organizationAccount() throws Exception {
+        return registerAccount("ORGANIZATION", false);
+    }
+
+    private Account registerAccount(String accountType, boolean admin) throws Exception {
         String username = "integration-" + UUID.randomUUID();
         UUID id =
                 id(
@@ -1145,10 +1223,15 @@ class BackendIntegrationTest {
                                                 username + "@example.test",
                                                 "fullName",
                                                 "Integration User",
+                                                "accountType",
+                                                accountType,
                                                 "password",
                                                 PASSWORD))),
                         "id");
         if (admin) {
+            db.sql("UPDATE \"user\" SET account_type = 'PORTAL_STAFF' WHERE id = :id")
+                    .param("id", id)
+                    .update();
             db.sql(
                             "INSERT INTO user_roles (user_id, role_id) SELECT :id, id FROM role WHERE name = 'PORTAL_ADMIN'")
                     .param("id", id)
@@ -1164,6 +1247,22 @@ class BackendIntegrationTest {
                         .path("token")
                         .asText();
         return new Account(id, token);
+    }
+
+    private UUID catalogKind(String name) {
+        return db.sql("select id from transport_kind where name = :name")
+                .param("name", name)
+                .query(UUID.class)
+                .single();
+    }
+
+    private static UUID pointId(JsonNode points, String name) {
+        for (var point : points) {
+            if (point.path("name").asText().equals(name)) {
+                return id(point, "id");
+            }
+        }
+        throw new AssertionError("Справочный пункт не найден: " + name);
     }
 
     private UUID kind() {

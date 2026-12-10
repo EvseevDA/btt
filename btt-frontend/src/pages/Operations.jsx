@@ -43,27 +43,29 @@ export function Carrier({ api, kinds, session }) {
 export function Schedule({ api, id, session, kinds }) {
   const load = useCallback(async signal => {
     const carrier = await api(`/transporters/${id}`, { signal })
-    const routes = await listAll(api, '/routes', { transportKindId: carrier.transportKindId }, signal)
-    return { carrier, routes }
+    const points = await listAll(api, '/transport-points', { transportKindId: carrier.transportKindId }, signal)
+    return { carrier, points }
   }, [api, id])
   const schedule = useResource(load)
   return <>
     <a className="back" href="#/carrier">← К кабинету перевозчика</a>
-    <Resource value={schedule}>{({ carrier, routes }) => {
+    <Resource value={schedule}>{({ carrier, points }) => {
       const org = session.organizations.find(item => item.id === carrier.organizationId)
       const kind = kinds.find(item => item.id === carrier.transportKindId)?.name
       return <>
         <PageTitle title="Создать рейс">{org?.name} · {kind}</PageTitle>
         {!hasOrganizationPermission(org, 'PUBLISH_TRIPS') || carrier.status !== 1 ? <Empty>Для создания рейсов нужно право публикации и действующая регистрация перевозчика.</Empty>
-          : !routes.length ? <Empty>Для этого вида транспорта пока нет маршрутов. Маршруты добавляет администратор портала.</Empty>
-            : <ScheduleForm api={api} routes={routes} carrier={id} />}
+          : points.length < 2 ? <Empty>Для этого вида транспорта нужно минимум два пункта в справочнике.</Empty>
+            : <ScheduleForm key={carrier.transportKindId} api={api} points={points} carrier={id} />}
       </>
     }}</Resource>
   </>
 }
 
-function ScheduleForm({ api, routes, carrier }) {
+function ScheduleForm({ api, points, carrier }) {
   const action = useAction()
+  const [departurePointId, setDeparturePoint] = useState('')
+  const [destinationPointId, setDestinationPoint] = useState('')
   async function create(event) {
     const form = values(event)
     const result = await action.run(async () => {
@@ -76,16 +78,18 @@ function ScheduleForm({ api, routes, carrier }) {
       if (!seatCodes.length || seatCodes.length > 1000 || new Set(seatCodes).size !== seatCodes.length || seatCodes.some(code => code.length > 20)) {
         throw new Error('Укажите от 1 до 1000 уникальных кодов мест длиной до 20 символов.')
       }
-      return post(api, '/trips', { transporterId: carrier, routeId: form.routeId, departureAt, arrivalAt,
+      return post(api, '/trips', { transporterId: carrier, departurePointId, destinationPointId, departureAt, arrivalAt,
         basePrice: Number(form.basePrice), seatCodes })
     })
     if (result) location.hash = `#/trips/${result.id}`
   }
   return <form className="panel stack" onSubmit={create}>
-    <Field label="Маршрут"><select name="routeId" required defaultValue="">
-      <option value="" disabled>Выберите маршрут</option>
-      {routes.map(route => <option value={route.id} key={route.id}>{route.source} → {route.dest} · {route.duration} мин</option>)}
-    </select></Field>
+    <div className="fields">
+      <PointField label="Пункт отправления" points={points} value={departurePointId}
+        excluded={destinationPointId} onChange={setDeparturePoint} />
+      <PointField label="Пункт назначения" points={points} value={destinationPointId}
+        excluded={departurePointId} onChange={setDestinationPoint} />
+    </div>
     <div className="fields">
       <Field label="Отправление"><input type="datetime-local" required name="departureAt" /></Field>
       <Field label="Прибытие"><input type="datetime-local" required name="arrivalAt" /></Field>
@@ -98,6 +102,17 @@ function ScheduleForm({ api, routes, carrier }) {
   </form>
 }
 
+function PointField({ label, points, value, excluded, onChange }) {
+  return <Field label={label}>
+    <select required value={value} onChange={event => onChange(event.target.value)}>
+      <option value="" disabled>Выберите пункт</option>
+      {points.map(point => <option key={point.id} value={point.id} disabled={point.id === excluded}>
+        {point.city}, {point.name}
+      </option>)}
+    </select>
+  </Field>
+}
+
 const roles = {
   PORTAL_ADMIN: 'Администратор портала',
   REGISTRATION_MANAGER: 'Начальник отдела рассмотрения заявлений',
@@ -105,21 +120,18 @@ const roles = {
   REGISTRATION_APPROVER: 'Согласующий решения',
 }
 
-export function Admin({ api, session, kinds }) {
+export function Admin({ api, session }) {
   const [form, setForm] = useState('')
   const { permissions } = session
   if (!canAdmin(permissions)) return <Empty>Этот раздел доступен сотрудникам администрации.</Empty>
   return <>
-    <PageTitle title="Администрация">Сотрудники, справочники и рассмотрение заявлений.</PageTitle>
+    <PageTitle title="Администрация">Сотрудники и рассмотрение заявлений.</PageTitle>
     <div className="actions">
       {permissions.includes('account.staff.create') && <button className="secondary" aria-expanded={form === 'staff'} onClick={() =>
         setForm(form === 'staff' ? '' : 'staff')}>Добавить сотрудника</button>}
-      {permissions.includes('catalog.routes.create') && <button className="secondary" aria-expanded={form === 'route'} onClick={() =>
-        setForm(form === 'route' ? '' : 'route')}>Добавить маршрут</button>}
       {permissions.includes('transporter.admin-cancellation.submit') && <a className="button secondary" href="#/registration/new/4">Подать заявление на отмену регистрации</a>}
     </div>
     {form === 'staff' && <StaffForm api={api} />}
-    {form === 'route' && <RouteForm api={api} kinds={kinds} />}
     {permissions.includes('organization.registration.decide') && <OrganizationQueue api={api} session={session} admin />}
     {permissions.some(permission => permission.startsWith('transporter.')) && <RegistrationQueue api={api} session={session} />}
   </>
@@ -153,34 +165,6 @@ function StaffForm({ api }) {
       </fieldset>
       <Status error={action.error} notice={action.notice} />
       <button disabled={action.busy}>Создать аккаунт сотрудника</button>
-    </form>
-  </section>
-}
-
-function RouteForm({ api, kinds }) {
-  const action = useAction()
-  return <section className="panel section">
-    <h2>Новый маршрут</h2>
-    <form className="stack" onSubmit={event => {
-      const form = event.currentTarget
-      const data = values(event)
-      action.run(async () => {
-        const route = await post(api, '/routes', { ...data, source: data.source.trim(), dest: data.dest.trim(), duration: Number(data.duration) })
-        form.reset()
-        return route
-      }, 'Маршрут добавлен. Перевозчики могут выбрать его при создании рейса.')
-    }}>
-      <div className="fields">
-        <Field label="Пункт отправления"><input name="source" required maxLength={255} /></Field>
-        <Field label="Пункт назначения"><input name="dest" required maxLength={255} /></Field>
-        <Field label="Длительность, мин"><input name="duration" type="number" required min="1" max="2147483647" /></Field>
-        <Field label="Вид транспорта"><select name="transportKindId" required defaultValue="">
-          <option value="" disabled>Выберите вид транспорта</option>
-          {kinds.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
-        </select></Field>
-      </div>
-      <Status error={action.error} notice={action.notice} />
-      <button disabled={action.busy}>Сохранить маршрут</button>
     </form>
   </section>
 }

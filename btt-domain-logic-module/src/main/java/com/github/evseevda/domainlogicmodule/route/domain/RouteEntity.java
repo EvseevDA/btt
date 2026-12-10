@@ -24,13 +24,23 @@ public class RouteEntity {
     @Column(name = "id", nullable = false)
     private UUID id;
 
-    /** Пункт отправления. */
+    /** Название пункта отправления на момент создания маршрута. */
     @Column(name = "source", nullable = false, length = 255)
     private String source;
 
-    /** Пункт назначения. */
+    /** Название пункта назначения на момент создания маршрута. */
     @Column(name = "dest", nullable = false, length = 255)
     private String dest;
+
+    /** Справочный пункт отправления. Для старых маршрутов может отсутствовать. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "departure_point_id")
+    private TransportPointEntity departurePoint;
+
+    /** Справочный пункт назначения. Для старых маршрутов может отсутствовать. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "destination_point_id")
+    private TransportPointEntity destinationPoint;
 
     /** Продолжительность маршрута в минутах. */
     @Column(name = "duration", nullable = false)
@@ -45,9 +55,14 @@ public class RouteEntity {
 
     /** Создаёт маршрут для указанного вида транспорта. */
     public RouteEntity(
-            String source, String dest, int duration, TransportKindEntity transportKind) {
-        this.source = source;
-        this.dest = dest;
+            TransportPointEntity departurePoint,
+            TransportPointEntity destinationPoint,
+            int duration,
+            TransportKindEntity transportKind) {
+        this.departurePoint = departurePoint;
+        this.destinationPoint = destinationPoint;
+        this.source = departurePoint.getDisplayName();
+        this.dest = destinationPoint.getDisplayName();
         this.duration = duration;
         this.transportKind = transportKind;
     }

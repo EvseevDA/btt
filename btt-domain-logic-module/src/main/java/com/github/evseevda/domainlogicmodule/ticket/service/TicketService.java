@@ -2,7 +2,8 @@ package com.github.evseevda.domainlogicmodule.ticket.service;
 
 import com.github.evseevda.domainlogic.model.BookTicket;
 import com.github.evseevda.domainlogic.model.TicketDto;
-import com.github.evseevda.domainlogicmodule.identity.security.CurrentAccount;
+import com.github.evseevda.domainlogicmodule.identity.domain.AccountType;
+import com.github.evseevda.domainlogicmodule.identity.service.AccountService;
 import com.github.evseevda.domainlogicmodule.ticket.domain.TicketStatus;
 import com.github.evseevda.domainlogicmodule.ticket.repository.TicketRepository;
 import java.util.List;
@@ -19,28 +20,29 @@ import org.springframework.web.server.ResponseStatusException;
 @Profile("!mock-api")
 public class TicketService {
     private final TicketRepository repository;
+    private final AccountService accounts;
 
     /** Создаёт сервис с доступом к базе данных. */
-    public TicketService(TicketRepository repository) {
+    public TicketService(TicketRepository repository, AccountService accounts) {
         this.repository = repository;
+        this.accounts = accounts;
     }
 
     /** Читает билет только в пределах аккаунта текущего пользователя. */
     public TicketDto getTicketById(UUID ticketId) {
-        return repository
-                .findTicketByIdAndUserId(ticketId, CurrentAccount.getUserId())
-                .orElseThrow(TicketService::notFound);
+        return getOwnedTicket(ticketId, accounts.requireAccountType(AccountType.PASSENGER));
     }
 
     /** Читает билеты текущего пользователя с фильтром по рейсу. */
     public List<TicketDto> findAllTickets(UUID trip, int offset, int limit) {
-        return repository.findAllTicketsByUserId(CurrentAccount.getUserId(), trip, offset, limit);
+        UUID user = accounts.requireAccountType(AccountType.PASSENGER);
+        return repository.findAllTicketsByUserId(user, trip, offset, limit);
     }
 
     /** Бронирует выбранное или первое доступное место, фиксируя цену рейса в билете. */
     @Transactional
     public TicketDto bookTicket(BookTicket form) {
-        UUID user = CurrentAccount.getUserId();
+        UUID user = accounts.requireAccountType(AccountType.PASSENGER);
         UUID trip = form.getTripId();
         var fare =
                 repository
@@ -71,7 +73,7 @@ public class TicketService {
         } catch (DuplicateKeyException ex) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Место уже забронировано", ex);
         }
-        return getTicketById(ticket);
+        return getOwnedTicket(ticket, user);
     }
 
     /**
@@ -79,8 +81,8 @@ public class TicketService {
      */
     @Transactional
     public TicketDto cancelTicket(UUID ticketId) {
-        UUID user = CurrentAccount.getUserId();
-        var ticket = getTicketById(ticketId);
+        UUID user = accounts.requireAccountType(AccountType.PASSENGER);
+        var ticket = getOwnedTicket(ticketId, user);
         if (ticket.getStatus() == TicketStatus.CANCELLED.getId()) {
             return ticket;
         }
@@ -90,11 +92,17 @@ public class TicketService {
                         user,
                         TicketStatus.BOOKED.getId(),
                         TicketStatus.CANCELLED.getId());
-        var updated = getTicketById(ticketId);
+        var updated = getOwnedTicket(ticketId, user);
         if (changed == 0 && updated.getStatus() != TicketStatus.CANCELLED.getId()) {
             throw conflict("Отмена доступна до отправления рейса");
         }
         return updated;
+    }
+
+    private TicketDto getOwnedTicket(UUID ticketId, UUID userId) {
+        return repository
+                .findTicketByIdAndUserId(ticketId, userId)
+                .orElseThrow(TicketService::notFound);
     }
 
     private String lockSeat(UUID trip, String code) {

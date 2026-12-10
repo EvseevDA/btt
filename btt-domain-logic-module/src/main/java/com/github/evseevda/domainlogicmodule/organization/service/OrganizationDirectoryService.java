@@ -1,6 +1,12 @@
 package com.github.evseevda.domainlogicmodule.organization.service;
 
+import com.github.evseevda.domainlogic.model.OrganizationMembershipOption;
 import com.github.evseevda.domainlogic.model.TransporterOrganizationDto;
+import com.github.evseevda.domainlogicmodule.identity.domain.AccountType;
+import com.github.evseevda.domainlogicmodule.identity.security.CurrentAccount;
+import com.github.evseevda.domainlogicmodule.identity.service.AccountService;
+import com.github.evseevda.domainlogicmodule.organization.domain.OrganizationMembershipEntity;
+import com.github.evseevda.domainlogicmodule.organization.repository.OrganizationMembershipRepository;
 import com.github.evseevda.domainlogicmodule.organization.repository.OrganizationRepository;
 import com.github.evseevda.domainlogicmodule.persistence.OffsetPage;
 import com.github.evseevda.domainlogicmodule.transporter.domain.TransporterOrganizationEntity;
@@ -16,15 +22,31 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 @Profile("!mock-api")
 public class OrganizationDirectoryService {
+    private static final String REVIEW_ORGANIZATIONS = "organization.registration.decide";
+
     private final OrganizationRepository repository;
+    private final AccountService accounts;
+    private final OrganizationMembershipRepository memberships;
 
     /** Создаёт сервис с доступом к базе данных. */
-    public OrganizationDirectoryService(OrganizationRepository repository) {
+    public OrganizationDirectoryService(
+            OrganizationRepository repository,
+            AccountService accounts,
+            OrganizationMembershipRepository memberships) {
         this.repository = repository;
+        this.accounts = accounts;
+        this.memberships = memberships;
     }
 
     /** Возвращает подключённую организацию по её идентификатору. */
     public TransporterOrganizationDto getOrganizationById(UUID organizationId) {
+        if (!CurrentAccount.hasPermission(REVIEW_ORGANIZATIONS)) {
+            var member = accounts.requireAccountType(AccountType.ORGANIZATION);
+            if (!memberships.existsById(
+                    new OrganizationMembershipEntity.Key(organizationId, member))) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+            }
+        }
         return repository
                 .findById(organizationId)
                 .map(OrganizationDirectoryService::toDto)
@@ -39,9 +61,29 @@ public class OrganizationDirectoryService {
             String search, int offset, int limit) {
         return repository
                 .findAllMatchingSearch(
-                        search == null ? "" : search.strip(), new OffsetPage(offset, limit))
+                        search == null ? "" : search.strip(),
+                        CurrentAccount.hasPermission(REVIEW_ORGANIZATIONS)
+                                ? null
+                                : accounts.requireAccountType(AccountType.ORGANIZATION),
+                        new OffsetPage(offset, limit))
                 .stream()
                 .map(OrganizationDirectoryService::toDto)
+                .toList();
+    }
+
+    /** Возвращает краткие сведения организаций для формы вступления. */
+    public List<OrganizationMembershipOption> findMembershipOptions(
+            String search, int offset, int limit) {
+        accounts.requireAccountType(AccountType.ORGANIZATION);
+        if (search.isBlank()) {
+            return List.of();
+        }
+        return repository.findAllMatchingSearch(search.strip(), null, new OffsetPage(offset, limit))
+                .stream()
+                .map(
+                        organization ->
+                                new OrganizationMembershipOption(
+                                        organization.getId(), organization.getName(), organization.getInn()))
                 .toList();
     }
 

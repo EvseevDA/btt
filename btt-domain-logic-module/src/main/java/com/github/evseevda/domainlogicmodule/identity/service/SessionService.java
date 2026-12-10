@@ -6,6 +6,7 @@ import com.github.evseevda.domainlogic.model.AccountSummary;
 import com.github.evseevda.domainlogic.model.OrganizationMemberDto;
 import com.github.evseevda.domainlogic.model.OrganizationMemberRole;
 import com.github.evseevda.domainlogic.model.OrganizationPermissionCode;
+import com.github.evseevda.domainlogic.model.SessionAccountType;
 import com.github.evseevda.domainlogic.model.SessionDto;
 import com.github.evseevda.domainlogic.model.SessionOrganizationDto;
 import com.github.evseevda.domainlogicmodule.identity.domain.UserAccountEntity;
@@ -73,7 +74,11 @@ public class SessionService {
                                             toPermissionCodes(member));
                                 })
                         .toList();
-        return new SessionDto(toAccountSummary(user), CurrentAccount.getPermissions(), entries);
+        return new SessionDto(
+                toAccountSummary(user),
+                SessionAccountType.valueOf(user.getAccountType().name()),
+                CurrentAccount.getPermissions(),
+                entries);
     }
 
     /** Возвращает участников организации для представителя, управляющего членством. */

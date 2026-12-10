@@ -1,5 +1,6 @@
 package com.github.evseevda.domainlogicmodule.identity.repository;
 
+import com.github.evseevda.domainlogicmodule.identity.domain.AccountType;
 import com.github.evseevda.domainlogicmodule.identity.domain.UserAccountEntity;
 import java.util.List;
 import java.util.Optional;
@@ -12,6 +13,9 @@ public interface AccountRepository
         extends JpaRepository<UserAccountEntity, UUID>, AccountRepositoryCustom {
     /** Ищет аккаунт по логину. */
     Optional<UserAccountEntity> findByUsername(String username);
+
+    /** Проверяет тип учётной записи. */
+    boolean existsByIdAndAccountType(UUID id, AccountType accountType);
 
     /** Выбирает исполнителей, которым назначено указанное разрешение. */
     @Query(

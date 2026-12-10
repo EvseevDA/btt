@@ -2,6 +2,8 @@ package com.github.evseevda.domainlogicmodule.identity.domain;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.JoinTable;
@@ -39,6 +41,11 @@ public class UserAccountEntity {
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
 
+    /** Тип учётной записи, выбранный при регистрации. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "account_type", nullable = false, length = 20)
+    private AccountType accountType;
+
     /** Роли аккаунта. */
     @ManyToMany
     @JoinTable(
@@ -60,12 +67,14 @@ public class UserAccountEntity {
             String email,
             String fullName,
             String passwordHash,
+            AccountType accountType,
             LocalDateTime createdAt) {
         this.id = id;
         this.username = username;
         this.email = email;
         this.fullName = fullName;
         this.passwordHash = passwordHash;
+        this.accountType = accountType;
         this.createdAt = createdAt;
     }
 

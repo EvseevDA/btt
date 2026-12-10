@@ -8,7 +8,9 @@ import com.github.evseevda.domainlogic.model.JoinOrganization;
 import com.github.evseevda.domainlogic.model.OrganizationRequestDto;
 import com.github.evseevda.domainlogic.model.RegisterOrganization;
 import com.github.evseevda.domainlogic.model.ReviewOrganizationRequest;
+import com.github.evseevda.domainlogicmodule.identity.domain.AccountType;
 import com.github.evseevda.domainlogicmodule.identity.security.CurrentAccount;
+import com.github.evseevda.domainlogicmodule.identity.service.AccountService;
 import com.github.evseevda.domainlogicmodule.organization.repository.OrganizationRequestRepository;
 import com.github.evseevda.domainlogicmodule.workflow.BpmnEventNames;
 import com.github.evseevda.domainlogicmodule.workflow.WorkflowCommands;
@@ -34,18 +36,22 @@ public class OrganizationRequestService implements WorkflowJobHandler {
 
     private final OrganizationRequestRepository repository;
     private final WorkflowCommands workflow;
+    private final AccountService accounts;
 
     /** Создаёт сервис заявок с доступом к базе и журналу команд. */
     public OrganizationRequestService(
-            OrganizationRequestRepository repository, WorkflowCommands workflow) {
+            OrganizationRequestRepository repository,
+            WorkflowCommands workflow,
+            AccountService accounts) {
         this.repository = repository;
         this.workflow = workflow;
+        this.accounts = accounts;
     }
 
     /** Подаёт заявку на подключение юридического лица и ставит запуск проверки в очередь. */
     @Transactional
     public OrganizationRequestDto submitOrganizationRegistration(RegisterOrganization form) {
-        UUID applicant = CurrentAccount.getUserId();
+        UUID applicant = accounts.requireAccountType(AccountType.ORGANIZATION);
         UUID request = UUID.randomUUID();
         if (form.getName().isBlank()
                 || form.getLegalAddress().isBlank()
@@ -77,7 +83,7 @@ public class OrganizationRequestService implements WorkflowJobHandler {
     /** Создаёт заявку на членство для текущего пользователя и запускает её проверку. */
     @Transactional
     public OrganizationRequestDto submitOrganizationMembership(JoinOrganization form) {
-        UUID applicant = CurrentAccount.getUserId();
+        UUID applicant = accounts.requireAccountType(AccountType.ORGANIZATION);
         UUID organization = form.getOrganizationId();
         boolean exists = repository.existsOrganizationById(organization);
         if (!exists) {
@@ -104,6 +110,10 @@ public class OrganizationRequestService implements WorkflowJobHandler {
         var request = getOrganizationRequestById(requestId, false);
         if (!request.getApplicantId().equals(CurrentAccount.getUserId())) {
             requireReviewer(request, CurrentAccount.getUserId());
+        }
+        if (request.getOrganizationData() == null && request.getOrganizationId() != null) {
+            repository.findOrganizationNameById(request.getOrganizationId())
+                    .ifPresent(request::setOrganizationName);
         }
         return request;
     }

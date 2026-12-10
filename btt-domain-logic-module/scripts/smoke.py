@@ -52,9 +52,9 @@ def login(username, password):
     return expect("auth/token", 200, body={"username": username, "password": password})["token"]
 
 
-def account(username, roles=None):
+def account(username, roles=None, account_type="PASSENGER"):
     form = {"username": username, "password": PASSWORD, "email": f"{username}@example.test",
-            "fullName": "BTT smoke test"}
+            "fullName": "BTT smoke test", "accountType": account_type}
     if roles:
         form["roleNames"] = roles
     return form
@@ -66,7 +66,7 @@ def sql(query):
 
 
 def onboarding(admin, suffix):
-    rep_form = account(f"representative-{suffix}")
+    rep_form = account(f"representative-{suffix}", account_type="ORGANIZATION")
     expect("users", 201, body=rep_form)
     rep = login(rep_form["username"], PASSWORD)
     expect("users", 403, rep, account(f"unauthorized-{suffix}", ["PORTAL_ADMIN"]))
@@ -81,13 +81,16 @@ def onboarding(admin, suffix):
     expect(path + "/decision", 403, staff, {"approved": True})
     expect(path + "/decision", 202, admin, {"approved": True})
     organization = wait_status(path, 2, rep)["organizationId"]
-    directory = expect("transporter-organizations?" + urlencode({"search": payload["inn"]}), 200, staff)
+    member_form = account(f"member-{suffix}", account_type="ORGANIZATION")
+    expect("users", 201, body=member_form)
+    member = login(member_form["username"], PASSWORD)
+    directory = expect("organization-membership-options?" + urlencode({"search": payload["inn"]}), 200, member)
     assert [row["id"] for row in directory] == [organization]
-    membership = expect("organization-memberships", 201, staff, {"organizationId": organization})
+    membership = expect("organization-memberships", 201, member, {"organizationId": organization})
     path = "organization-requests/" + membership["id"]
     expect(path + "/decision", 403, admin, {"approved": True})
     expect(path + "/decision", 202, rep, {"approved": True})
-    wait_status(path, 2, staff)
+    wait_status(path, 2, member)
     return organization, rep, staff, staff_account["id"]
 
 
@@ -169,20 +172,30 @@ def registrations(admin, organization, rep, staff, executor):
     return register(), kind
 
 
-def booking(carrier, kind, admin, rep, staff):
-    route = expect("routes", 201, admin, {"source": "Smoke Source", "dest": "Smoke Destination",
-                                        "duration": 60, "transportKindId": kind})["id"]
+def booking(carrier, kind, rep):
+    points = expect(f"transport-points?transportKindId={kind}&limit=100", 200, rep)
+    origin = next(point for point in points if point["name"] == "Автовокзал «Центральный»")
+    destination = next(point for point in points if point["name"] == "Автовокзал «Щербинки»")
     departure = datetime.now(timezone.utc) + timedelta(days=2)
-    trip = expect("trips", 201, rep, {"routeId": route, "transporterId": carrier,
-                                     "departureAt": departure.isoformat(),
-                                     "arrivalAt": (departure + timedelta(hours=1)).isoformat(),
-                                     "seatCodes": ["A1", "A2"], "basePrice": 99.90})["id"]
-    assert expect(f"trips?routeId={route}&source=Smoke&maxPrice=100&bookableOnly=true", 200, rep)[0]["availableSeats"] == 2
+    scheduled = expect("trips", 201, rep, {
+        "departurePointId": origin["id"], "destinationPointId": destination["id"],
+        "transporterId": carrier, "departureAt": departure.isoformat(),
+        "arrivalAt": (departure + timedelta(hours=1)).isoformat(),
+        "seatCodes": ["A1", "A2"], "basePrice": 99.90,
+    })
+    trip, route = scheduled["id"], scheduled["routeId"]
+    assert expect(f"routes/{route}", 200, rep)["departurePointId"] == origin["id"]
+    assert expect(f"trips?routeId={route}&maxPrice=100&bookableOnly=true", 200, rep)[0]["availableSeats"] == 2
+    passengers = []
+    for _ in range(2):
+        passenger = account(f"passenger-{uuid.uuid4().hex[:10]}")
+        expect("users", 201, body=passenger)
+        passengers.append(login(passenger["username"], PASSWORD))
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = list(pool.map(lambda actor: request("tickets", actor, {"tripId": trip, "seatCode": "A1"}),
-                                (rep, staff)))
+                                passengers))
     assert sorted(code for code, _ in results) == [201, 409]
-    winner, loser = (rep, staff) if results[0][0] == 201 else (staff, rep)
+    winner, loser = passengers if results[0][0] == 201 else passengers[::-1]
     ticket = next(result for code, result in results if code == 201)
     assert ticket["price"] == 99.90
     expect(f"tickets/{ticket['id']}", 404, loser)
@@ -192,11 +205,11 @@ def booking(carrier, kind, admin, rep, staff):
 
 def main():
     versions = sql("SELECT version FROM flyway_schema_history WHERE success AND version IS NOT NULL ORDER BY installed_rank;")
-    assert versions.splitlines() == [str(version) for version in range(1, 12)], versions
+    assert versions.splitlines() == [str(version) for version in range(1, 14)], versions
     admin = login(os.environ["BTT_ADMIN_USERNAME"], os.environ["BTT_ADMIN_PASSWORD"])
     organization, rep, staff, executor = onboarding(admin, uuid.uuid4().hex[:10])
     carrier, kind = registrations(admin, organization, rep, staff, executor)
-    booking(carrier, kind, admin, rep, staff)
+    booking(carrier, kind, rep)
     print("Migrations, onboarding, carrier workflows, version history and competitive booking passed.")
 
 

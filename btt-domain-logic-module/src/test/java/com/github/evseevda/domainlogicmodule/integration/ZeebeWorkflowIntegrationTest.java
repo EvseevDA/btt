@@ -152,9 +152,14 @@ class ZeebeWorkflowIntegrationTest {
                                 username + "@example.test",
                                 "fullName",
                                 "Workflow Integration User",
+                                "accountType",
+                                reviewer ? "PASSENGER" : "ORGANIZATION",
                                 "password",
                                 PASSWORD));
         if (reviewer) {
+            db.sql("UPDATE \"user\" SET account_type = 'PORTAL_STAFF' WHERE id = :id")
+                    .param("id", UUID.fromString(user.path("id").asText()))
+                    .update();
             assertEquals(
                     1,
                     db.sql(

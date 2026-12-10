@@ -2,6 +2,7 @@ package com.github.evseevda.domainlogicmodule.identity.repository;
 
 import com.github.evseevda.domainlogic.model.RoleDto;
 import com.github.evseevda.domainlogic.model.UserAccountDto;
+import com.github.evseevda.domainlogicmodule.identity.domain.AccountType;
 import com.github.evseevda.domainlogicmodule.identity.domain.RoleEntity;
 import com.github.evseevda.domainlogicmodule.identity.domain.UserAccountEntity;
 import com.github.evseevda.domainlogicmodule.persistence.JpaQueries;
@@ -69,8 +70,9 @@ class AccountRepositoryCustomImpl extends JpaQueries implements AccountRepositor
             String email,
             String name,
             String hash,
+            AccountType type,
             LocalDateTime created) {
-        persistAndFlush(new UserAccountEntity(id, username, email, name, hash, created));
+        persistAndFlush(new UserAccountEntity(id, username, email, name, hash, type, created));
     }
 
     /** Назначает роль по имени, если такая роль существует. */

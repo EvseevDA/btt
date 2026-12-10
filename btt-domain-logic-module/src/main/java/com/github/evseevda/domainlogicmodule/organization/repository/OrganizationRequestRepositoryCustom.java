@@ -23,6 +23,9 @@ interface OrganizationRequestRepositoryCustom {
     /** Проверяет, что организация подключена. */
     boolean existsOrganizationById(UUID organization);
 
+    /** Возвращает название организации, указанной в заявке. */
+    Optional<String> findOrganizationNameById(UUID organizationId);
+
     /** Проверяет членство пользователя в организации. */
     boolean isMember(UUID organization, UUID applicant);
 

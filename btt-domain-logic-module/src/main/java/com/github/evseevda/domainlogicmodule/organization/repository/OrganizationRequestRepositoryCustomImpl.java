@@ -65,6 +65,12 @@ class OrganizationRequestRepositoryCustomImpl extends JpaQueries
         return organizations.existsById(organization);
     }
 
+    /** Возвращает название организации, указанной в заявке. */
+    @Override
+    public Optional<String> findOrganizationNameById(UUID organizationId) {
+        return organizations.findById(organizationId).map(TransporterOrganizationEntity::getName);
+    }
+
     /** Проверяет членство пользователя в организации. */
     @Override
     public boolean isMember(UUID organization, UUID applicant) {

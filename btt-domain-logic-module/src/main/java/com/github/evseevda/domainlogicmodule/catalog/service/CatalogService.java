@@ -1,15 +1,15 @@
 package com.github.evseevda.domainlogicmodule.catalog.service;
 
-import com.github.evseevda.domainlogic.model.CreateRoute;
 import com.github.evseevda.domainlogic.model.RouteDto;
 import com.github.evseevda.domainlogic.model.TransportKindDto;
+import com.github.evseevda.domainlogic.model.TransportPointDto;
 import com.github.evseevda.domainlogic.model.TransporterDto;
 import com.github.evseevda.domainlogic.model.TransporterLicenseDto;
 import com.github.evseevda.domainlogicmodule.catalog.repository.RouteRepository;
 import com.github.evseevda.domainlogicmodule.catalog.repository.TransportKindRepository;
+import com.github.evseevda.domainlogicmodule.catalog.repository.TransportPointRepository;
 import com.github.evseevda.domainlogicmodule.catalog.repository.TransporterLicenseRepository;
 import com.github.evseevda.domainlogicmodule.catalog.repository.TransporterRepository;
-import com.github.evseevda.domainlogicmodule.identity.security.CurrentAccount;
 import com.github.evseevda.domainlogicmodule.persistence.OffsetPage;
 import com.github.evseevda.domainlogicmodule.route.domain.RouteEntity;
 import com.github.evseevda.domainlogicmodule.transporter.domain.TransportKindEntity;
@@ -30,6 +30,7 @@ import org.springframework.web.server.ResponseStatusException;
 @Transactional(readOnly = true)
 public class CatalogService {
     private final RouteRepository routes;
+    private final TransportPointRepository points;
     private final TransportKindRepository kinds;
     private final TransporterRepository transporters;
     private final TransporterLicenseRepository licenses;
@@ -37,27 +38,22 @@ public class CatalogService {
     /** Создаёт сервис с доступом к базе данных. */
     public CatalogService(
             RouteRepository routes,
+            TransportPointRepository points,
             TransportKindRepository kinds,
             TransporterRepository transporters,
             TransporterLicenseRepository licenses) {
         this.routes = routes;
+        this.points = points;
         this.kinds = kinds;
         this.transporters = transporters;
         this.licenses = licenses;
     }
 
-    /** Добавляет маршрут в справочник портала. */
-    @Transactional
-    public RouteDto createRoute(CreateRoute form) {
-        CurrentAccount.requirePermission("catalog.routes.create");
-        String source = form.getSource().strip();
-        String destination = form.getDest().strip();
-        if (source.isEmpty() || destination.isEmpty() || source.equalsIgnoreCase(destination)) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST, "Укажите разные пункты отправления и назначения");
-        }
-        var kind = kinds.findById(form.getTransportKindId()).orElseThrow(CatalogService::notFound);
-        return toDto(routes.save(new RouteEntity(source, destination, form.getDuration(), kind)));
+    /** Возвращает справочные пункты, которые обслуживают указанный вид транспорта. */
+    public List<TransportPointDto> findAllTransportPoints(UUID transportKindId, int offset, int limit) {
+        return points.findAllByTransportKindId(transportKindId, new OffsetPage(offset, limit)).stream()
+                .map(point -> new TransportPointDto(point.getId(), point.getCity(), point.getName()))
+                .toList();
     }
 
     /** Возвращает маршрут по идентификатору. */
@@ -130,7 +126,9 @@ public class CatalogService {
                 route.getSource(),
                 route.getDest(),
                 route.getDuration(),
-                route.getTransportKind().getId());
+                route.getTransportKind().getId())
+                .departurePointId(route.getDeparturePoint() == null ? null : route.getDeparturePoint().getId())
+                .destinationPointId(route.getDestinationPoint() == null ? null : route.getDestinationPoint().getId());
     }
 
     private static TransportKindDto toDto(TransportKindEntity kind) {

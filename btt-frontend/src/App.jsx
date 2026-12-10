@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { canAdmin } from './permissions'
+import { canOpenSection, isPassenger } from './permissions'
 import { client, listAll, post } from './api'
-import { Empty, Resource, Status } from './ui'
+import { Empty, Resource } from './ui'
 import { useResource } from './hooks'
 import { Login, Signup } from './pages/Auth'
 import { Members, OrganizationRequest, Organizations } from './pages/Organizations'
@@ -57,7 +57,7 @@ export default function App() {
   const api = useMemo(() => client(token?.token, expired), [token, expired])
   const loadSession = useCallback(signal => token ? api('/session', { signal }) : Promise.resolve(null), [api, token])
   const session = useResource(loadSession, { poll: token ? 8000 : 0 })
-  const loadKinds = useCallback(signal => token ? listAll(api, '/transport-kinds', {}, signal) : Promise.resolve([]), [api, token])
+  const loadKinds = useCallback(signal => listAll(api, '/transport-kinds', {}, signal), [api])
   const kinds = useResource(loadKinds)
 
   async function login(username, password) {
@@ -80,13 +80,18 @@ export default function App() {
 
   let content
   if (page === 'signup') {
-    content = <Signup publicApi={anonymous} api={api} signedIn={Boolean(token)} login={login} refreshSession={session.reload} />
+    content = <Signup publicApi={anonymous} api={api} signedIn={Boolean(token)} login={login}
+      session={session} refreshSession={session.reload} />
+  } else if (page === 'trips' && !token) {
+    content = <Resource value={kinds}>{catalog =>
+      <PortalPage key={route.join('/')} page={page} id={id} api={api} kinds={catalog} />
+    }</Resource>
   } else if (!token) {
     content = <Login login={login} message={message} />
   } else {
     content = <Resource value={session}>{current => <Resource value={kinds}>{catalog => {
       if (page === 'login') return <p>Вы уже вошли. <a href="#/trips">Найти рейс</a></p>
-      return <AuthenticatedPage key={route.join('/')} page={page} id={id} subpage={subpage}
+      return <PortalPage key={route.join('/')} page={page} id={id} subpage={subpage}
         api={api} session={current} kinds={catalog} refreshSession={session.reload} />
     }}</Resource>}</Resource>
   }
@@ -95,35 +100,42 @@ export default function App() {
     <a className="skip" href="#main" onClick={event => { event.preventDefault(); document.getElementById('main').focus() }}>К содержанию</a>
     <header className="topbar"><div className="topbar-inner">
       <a className="brand" href="#/trips"><span className="brand-mark" aria-hidden="true">↗</span> Билеты BTT</a>
-      {token && session.data && <nav aria-label="Основная навигация">
-        {navigation.filter(([key]) => key !== 'admin' || canAdmin(session.data.permissions)).map(([key, label]) =>
+      <nav aria-label="Основная навигация">
+        {navigation.filter(([key]) => canOpenSection(key, token ? session.data : null)).map(([key, label]) =>
           <a href={`#/${key}`} key={key} aria-current={page === key ? 'page' : undefined}>{label}</a>)}
-      </nav>}
-      {token && <div className="account">
-        {session.data && <span>{session.data.account.fullName}</span>}<button className="logout" onClick={logout}>Выйти</button>
-      </div>}
+      </nav>
+      <div className="account">
+        {token ? <>
+          {session.data && <span>{session.data.account.fullName}</span>}<button className="logout" onClick={logout}>Выйти</button>
+        </> : <a href="#/login">Войти</a>}
+      </div>
     </div></header>
     <main tabIndex={-1} id="main" className="container">
-      {page === 'signup' && token && !session.data && !session.loading && <Status error={session.error} />}
       {content}
     </main>
   </>
 }
 
-function AuthenticatedPage({ page, id, subpage, api, session, kinds, refreshSession }) {
+function PortalPage({ page, id, subpage, api, session, kinds, refreshSession }) {
+  const canOpen = section => canOpenSection(section, session)
+  const forbidden = <Empty>Этот раздел недоступен для вашего аккаунта. <a href="#/trips">К поиску рейсов</a></Empty>
+  if (navigation.some(([section]) => section === page) && !canOpen(page)) return forbidden
   if (page === 'trips' && !id) return <TripSearch api={api} kinds={kinds} />
   if (page === 'tickets' && !id) return <Tickets api={api} />
   if (page === 'organizations' && !id) return <Organizations api={api} session={session} />
   if (page === 'carrier' && !id) return <Carrier api={api} session={session} kinds={kinds} />
-  if (page === 'admin' && !id) return <Admin api={api} session={session} kinds={kinds} />
-  if (page === 'registration' && id === 'new') return <CreateRegistration api={api} session={session} kinds={kinds} type={Number(subpage)} />
+  if (page === 'admin' && !id) return <Admin api={api} session={session} />
+  if (page === 'registration' && id === 'new') {
+    const section = Number(subpage) === 4 ? 'admin' : 'carrier'
+    return canOpen(section) ? <CreateRegistration api={api} session={session} kinds={kinds} type={Number(subpage)} /> : forbidden
+  }
   if (uuid.test(id || '')) {
-    if (page === 'trips') return <TripDetails api={api} id={id} />
+    if (page === 'trips') return <TripDetails api={api} id={id} signedIn={Boolean(session)} canBook={isPassenger(session)} />
     if (page === 'organizations' && subpage === 'members') return <Members api={api} session={session} id={id} />
-    if (page === 'organization-requests') return <OrganizationRequest api={api} session={session} id={id} refreshSession={refreshSession} />
-    if (page === 'registration-requests') return <RegistrationDetails api={api} session={session} kinds={kinds} id={id} />
-    if (page === 'certificates') return <Certificate api={api} kinds={kinds} id={id} />
-    if (page === 'schedule') return <Schedule api={api} session={session} kinds={kinds} id={id} />
+    if (page === 'organization-requests') return canOpen('organizations') ? <OrganizationRequest api={api} session={session} id={id} refreshSession={refreshSession} /> : forbidden
+    if (page === 'registration-requests') return (canOpen('carrier') || canOpen('admin')) ? <RegistrationDetails api={api} session={session} kinds={kinds} id={id} /> : forbidden
+    if (page === 'certificates') return (canOpen('carrier') || canOpen('admin')) ? <Certificate api={api} kinds={kinds} id={id} /> : forbidden
+    if (page === 'schedule') return canOpen('carrier') ? <Schedule api={api} session={session} kinds={kinds} id={id} /> : forbidden
   }
   return <Empty>Страница не найдена. <a href="#/trips">К поиску рейсов</a></Empty>
 }

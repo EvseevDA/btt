@@ -1,4 +1,4 @@
-import { hasOrganizationPermission, isOrganizationRepresentative, organizationPermissions } from '../permissions'
+import { canSeeAllOrganizations, hasOrganizationPermission, isOrganizationRepresentative, organizationPermissions } from '../permissions'
 import { useCallback, useState } from 'react'
 import { dateTime, post, query } from '../api'
 import { Badge, Empty, Field, PageTitle, Pager, Resource, Status } from '../ui'
@@ -8,11 +8,12 @@ import { OrganizationFields, OrganizationPicker } from './Auth'
 
 const size = 15
 const labels = { 1: 'На проверке', 2: 'Одобрено', 3: 'Отклонено' }
-const pendingReview = ({ item }) => item.status === 1
+const pendingReview = item => item.status === 1
 
 export function Organizations({ api, session }) {
   const [form, setForm] = useState('')
   const action = useAction()
+  if (canSeeAllOrganizations(session)) return <OrganizationDirectory api={api} />
   return <>
     <PageTitle title="Организации">Подключение организации, заявки сотрудников и полномочия.</PageTitle>
     <div className="actions">
@@ -43,6 +44,27 @@ export function Organizations({ api, session }) {
       </article>)}
     </section>
     <OrganizationQueue api={api} session={session} />
+  </>
+}
+
+function OrganizationDirectory({ api }) {
+  const [offset, setOffset] = useState(0)
+  const [search, setSearch] = useState('')
+  const load = useCallback(signal => api('/transporter-organizations' + query({ search, offset, limit: size }), { signal }),
+    [api, offset, search])
+  const organizations = useResource(load)
+  return <>
+    <PageTitle title="Организации">Подключённые организации перевозчиков.</PageTitle>
+    <Field label="Поиск по названию, ИНН или ОГРН">
+      <input maxLength={255} value={search} onChange={event => { setSearch(event.target.value); setOffset(0) }} />
+    </Field>
+    <Resource value={organizations}>{items => <>
+      {!items.length && <Empty>Организации не найдены.</Empty>}
+      <div className="results">{items.map(item => <article className="panel org-card" key={item.id}>
+        <div><h3>{item.name}</h3><p className="muted">ИНН {item.inn} · ОГРН {item.ogrn}</p><p>{item.legalAddress}</p></div>
+      </article>)}</div>
+      <Pager offset={offset} size={size} count={items.length} onChange={setOffset} />
+    </>}</Resource>
   </>
 }
 
@@ -77,21 +99,17 @@ export function OrganizationRequest({ api, session, id, refreshSession }) {
   const action = useAction()
   const [submitted, setSubmitted] = useState(false)
   const path = `/organization-requests/${id}`
-  const load = useCallback(async signal => {
-    const item = await api(path, { signal })
-    const org = item.organizationId ? await api(`/transporter-organizations/${item.organizationId}`, { signal }) : null
-    return { item, org }
-  }, [api, path])
+  const load = useCallback(signal => api(path, { signal }), [api, path])
   const request = useResource(load, { poll: 2500, shouldPoll: pendingReview })
   return <>
     <a className="back" href="#/organizations">← К организациям</a>
-    <Resource value={request}>{({ item, org }) => {
+    <Resource value={request}>{item => {
       const review = item.applicantId !== session.account.id && (item.type === 1
         ? session.permissions.includes('organization.registration.decide')
         : session.organizations.some(member => member.id === item.organizationId && hasOrganizationPermission(member, 'CONFIRM_MEMBERS')))
       return <>
         <PageTitle title={item.type === 1 ? 'Подключение организации' : 'Вступление в организацию'}>
-          {item.organizationData?.name || org?.name}
+          {item.organizationData?.name || item.organizationName}
         </PageTitle>
         <div className="panel stack">
           <div className="actions"><Badge tone={item.status === 2 ? 'green' : item.status === 1 ? 'amber' : ''}>{labels[item.status]}</Badge>

@@ -52,6 +52,15 @@ class ApiSecurityConfiguration {
                                                 HttpMethod.GET, "/", "/index.html", "/assets/**")
                                         .permitAll()
                                         .requestMatchers(
+                                                HttpMethod.GET,
+                                                "/api/v1/trips",
+                                                "/api/v1/trips/*",
+                                                "/api/v1/trips/*/seats",
+                                                "/api/v1/routes/*",
+                                                "/api/v1/transport-kinds",
+                                                "/api/v1/transport-kinds/*")
+                                        .permitAll()
+                                        .requestMatchers(
                                                 HttpMethod.POST,
                                                 "/api/v1/users",
                                                 "/api/v1/auth/token")

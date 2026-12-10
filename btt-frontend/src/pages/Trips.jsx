@@ -12,20 +12,14 @@ async function byIds(api, path, ids, signal) {
 }
 
 async function tripLabels(api, trips, signal) {
-  const [routes, carriers] = await Promise.all([
-    byIds(api, '/routes', trips.map(trip => trip.routeId), signal),
-    byIds(api, '/transporters', trips.map(trip => trip.transporterId), signal),
-  ])
-  const [organizations, kinds] = await Promise.all([
-    byIds(api, '/transporter-organizations', Object.values(carriers).map(carrier => carrier.organizationId), signal),
-    byIds(api, '/transport-kinds', Object.values(routes).map(route => route.transportKindId), signal),
-  ])
+  const routes = await byIds(api, '/routes', trips.map(trip => trip.routeId), signal)
+  const kinds = await byIds(api, '/transport-kinds', Object.values(routes).map(route => route.transportKindId), signal)
   return Object.fromEntries(trips.map(trip => {
     const route = routes[trip.routeId]
     return [trip.id, {
       route: `${route.source} → ${route.dest}`,
       kind: kinds[route.transportKindId].name,
-      carrier: organizations[carriers[trip.transporterId].organizationId].name,
+      carrier: trip.carrierName,
     }]
   }))
 }
@@ -87,7 +81,7 @@ export function TripSearch({ api, kinds }) {
   </>
 }
 
-export function TripDetails({ api, id }) {
+export function TripDetails({ api, id, signedIn, canBook }) {
   const [seat, setSeat] = useState('')
   const [booked, setBooked] = useState(null)
   const action = useAction()
@@ -111,14 +105,16 @@ export function TripDetails({ api, id }) {
   return <>
     <a className="back" href="#/trips">← К поиску рейсов</a>
     <Status error={action.error} />
-    {booked && <div className="message notice" role="status">Билет {booked.ticketNumber} оформлен. Место {booked.seatCode}. <a href="#/tickets">Мои билеты</a></div>}
+    {canBook && booked && <div className="message notice" role="status">Билет {booked.ticketNumber} оформлен. Место {booked.seatCode}. <a href="#/tickets">Мои билеты</a></div>}
     <Resource value={details}>{({ trip, seats, label }) => <>
       <PageTitle title={label.route}>{label.kind} · {label.carrier}</PageTitle>
       <div className="panel stack">
         <dl className="facts"><div><dt>Отправление</dt><dd>{dateTime(trip.departureAt)}</dd></div>
           <div><dt>Прибытие</dt><dd>{dateTime(trip.arrivalAt)}</dd></div><div><dt>Стоимость</dt><dd>{money(trip.basePrice)}</dd></div></dl>
-        {!booked && <h2>Места</h2>}
-        {seats.some(item => item.available) && !booked ? <form className="stack" onSubmit={event => { event.preventDefault(); book() }}>
+        {canBook && !booked && <h2>Места</h2>}
+        {!canBook && <p className="muted">{signedIn ? 'Бронирование доступно пассажирам.'
+          : <><a href="#/login">Войдите</a> как пассажир, чтобы забронировать билет.</>}</p>}
+        {canBook && seats.some(item => item.available) && !booked ? <form className="stack" onSubmit={event => { event.preventDefault(); book() }}>
           <label className="check"><input type="radio" name="seat" checked={!seat} onChange={() => setSeat('')} /> Подобрать свободное место автоматически</label>
           <div className="seat-map" aria-label="Места рейса">
             {seats.map(item => <label key={item.seatCode} className={`seat ${item.available ? '' : 'taken'}`}>
@@ -127,7 +123,7 @@ export function TripDetails({ api, id }) {
             </label>)}
           </div>
           <button disabled={action.busy}>Забронировать билет</button>
-        </form> : !booked && <Empty>На этот рейс сейчас нет доступных мест.</Empty>}
+        </form> : canBook && !booked && <Empty>На этот рейс сейчас нет доступных мест.</Empty>}
       </div>
     </>}</Resource>
   </>

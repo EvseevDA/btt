@@ -31,6 +31,15 @@ async function open(page, hash) {
   await page.goto('/' + hash)
 }
 
+async function expectTabs(page, tabs) {
+  await expect(page.getByRole('navigation', { name: 'Основная навигация' }).getByRole('link')).toHaveText(tabs)
+}
+
+async function expectForbiddenTab(page, tab) {
+  await open(page, '#/' + tab)
+  await expect(page.getByText('Этот раздел недоступен для вашего аккаунта.', { exact: false })).toBeVisible()
+}
+
 async function requestHash(page, prefix) {
   await expect(page).toHaveURL(new RegExp(`#/${prefix}/[a-f0-9-]{36}$`))
   return new URL(page.url()).hash
@@ -67,21 +76,22 @@ test('registration, delegated carrier operations and passenger booking through t
   const adminName = process.env.BTT_E2E_ADMIN_USERNAME
   const adminPassword = process.env.BTT_E2E_ADMIN_PASSWORD
   test.skip(!adminName || !adminPassword, 'Requires the administrator seeded into the test stack')
-  const contexts = await Promise.all(Array.from({ length: 5 }, () => browser.newContext({ baseURL: process.env.BTT_E2E_URL || 'http://localhost:8080', timezoneId: 'UTC' })))
-  const [owner, employee, admin, executor, passenger] = await Promise.all(contexts.map(context => context.newPage()))
+  const contexts = await Promise.all(Array.from({ length: 6 }, () => browser.newContext({ baseURL: process.env.BTT_E2E_URL || 'http://localhost:8080', timezoneId: 'UTC' })))
+  const [owner, employee, admin, executor, passenger, competingPassenger] = await Promise.all(contexts.map(context => context.newPage()))
   contexts.forEach(context => context.setDefaultTimeout(20_000))
   const errors = []
-  for (const page of [owner, employee, admin, executor, passenger]) page.on('pageerror', error => errors.push(error.message))
+  for (const page of [owner, employee, admin, executor, passenger, competingPassenger]) page.on('pageerror', error => errors.push(error.message))
   try {
     const ownerAccount = account('owner')
     const employeeAccount = account('employee')
     const executorAccount = account('executor')
     const passengerAccount = account('passenger')
+    const competingAccount = account('competing-passenger')
     const digits = String(Date.now()).slice(-8)
     const inn = `52${digits}`
     const company = `Транспорт ${digits}`
-    const origin = `Отправление ${digits}`
-    const destination = `Назначение ${digits}`
+    const origin = 'Москва, Автовокзал «Центральный»'
+    const destination = 'Нижний Новгород, Автовокзал «Щербинки»'
 
     await signUp(owner, ownerAccount, 'Представитель организации')
     await owner.getByLabel('Наименование организации').fill(company)
@@ -95,11 +105,19 @@ test('registration, delegated carrier operations and passenger booking through t
     await ownerRequest.click()
     const onboarding = await requestHash(owner, 'organization-requests')
     await expect(status(owner, 'На проверке')).toBeVisible()
+    await expectTabs(owner, ['Найти рейс', 'Организации'])
 
     await login(admin, adminName, adminPassword)
+    await expectTabs(admin, ['Найти рейс', 'Организации', 'Администрация'])
+    await expectForbiddenTab(admin, 'tickets')
+    await expectForbiddenTab(admin, 'carrier')
     await reviewOrganization(admin, onboarding)
     await expect(status(owner, 'Одобрено')).toBeVisible()
     await owner.getByRole('link', { name: 'Перейти к моим организациям' }).click()
+    await expectTabs(owner, ['Найти рейс', 'Организации', 'Перевозчик'])
+    await open(admin, '#/organizations')
+    await admin.getByLabel('Поиск по названию, ИНН или ОГРН').fill(inn)
+    await expect(admin.getByRole('heading', { name: company })).toBeVisible()
 
     await signUp(employee, employeeAccount, 'Сотрудник организации')
     await named(employee, 'Продолжить').click()
@@ -109,8 +127,11 @@ test('registration, delegated carrier operations and passenger booking through t
     await expect(employee).toHaveURL(/#\/organizations$/)
     await employee.getByRole('link', { name: 'Открыть заявку' }).click()
     const membership = await requestHash(employee, 'organization-requests')
+    await expect(employee.getByText(company, { exact: true })).toBeVisible()
     await reviewOrganization(owner, membership)
     await expect(status(employee, 'Одобрено')).toBeVisible()
+    await expectTabs(employee, ['Найти рейс', 'Организации', 'Перевозчик'])
+    await expectForbiddenTab(employee, 'tickets')
 
     await open(owner, '#/organizations')
     await owner.getByRole('link', { name: 'Сотрудники и права' }).click()
@@ -136,13 +157,7 @@ test('registration, delegated carrier operations and passenger booking through t
     await named(admin, 'Создать аккаунт сотрудника').click()
     await expect(admin.getByText('Аккаунт сотрудника создан.')).toBeVisible()
 
-    await named(admin, 'Добавить маршрут').click()
-    await admin.getByLabel('Пункт отправления').fill(origin)
-    await admin.getByLabel('Пункт назначения').fill(destination)
-    await admin.getByLabel('Длительность, мин').fill('60')
-    await admin.getByLabel('Вид транспорта').selectOption({ label: 'Автобус' })
-    await named(admin, 'Сохранить маршрут').click()
-    await expect(admin.getByText('Маршрут добавлен.', { exact: false })).toBeVisible()
+    await expect(named(admin, 'Добавить маршрут')).toHaveCount(0)
 
     await open(employee, '#/carrier')
     await employee.getByRole('link', { name: 'Первичная регистрация' }).click()
@@ -162,6 +177,8 @@ test('registration, delegated carrier operations and passenger booking through t
     await named(admin, 'Назначить').click()
     await expect(status(admin, 'На рассмотрении')).toBeVisible()
     await login(executor, executorAccount.username)
+    await expectTabs(executor, ['Найти рейс', 'Администрация'])
+    await expectForbiddenTab(executor, 'organizations')
     await open(executor, registration)
     await named(executor, 'Передать на согласование').click()
     await expect(status(executor, 'На согласовании')).toBeVisible()
@@ -181,13 +198,19 @@ test('registration, delegated carrier operations and passenger booking through t
 
     await open(employee, '#/carrier')
     await employee.getByRole('link', { name: 'Создать рейс' }).click()
-    await employee.getByLabel('Маршрут', { exact: true }).selectOption({ label: `${origin} → ${destination} · 60 мин` })
+    await employee.getByLabel('Пункт отправления').selectOption({ label: origin })
+    const destinationSelect = employee.getByLabel('Пункт назначения')
+    await expect(destinationSelect.getByRole('option', { name: /Шереметьево/ })).toHaveCount(0)
+    await expect(destinationSelect.getByRole('option', { name: origin, exact: true })).toBeDisabled()
+    await destinationSelect.selectOption({ label: destination })
     await employee.getByLabel('Отправление', { exact: true }).fill(timeAfter(2))
     await employee.getByLabel('Прибытие', { exact: true }).fill(timeAfter(2, 1))
     await employee.getByLabel('Цена билета, ₽').fill('920.50')
     await employee.getByLabel('Коды мест').fill('1A, 1B')
     await named(employee, 'Опубликовать рейс').click()
     const trip = await requestHash(employee, 'trips')
+    await expect(employee.getByRole('button', { name: 'Забронировать билет' })).toHaveCount(0)
+    await expect(employee.getByText('Бронирование доступно пассажирам.')).toBeVisible()
 
     await signUp(passenger, passengerAccount, 'Пассажир')
     await named(passenger, 'Продолжить').click()
@@ -195,12 +218,15 @@ test('registration, delegated carrier operations and passenger booking through t
     await passenger.getByLabel('Откуда').fill(origin)
     await passenger.getByLabel('Куда', { exact: true }).fill(destination)
     await named(passenger, 'Найти рейсы').click()
-    await passenger.getByRole('article').filter({ hasText: origin }).getByRole('link', { name: 'Выбрать рейс' }).click()
+    await passenger.getByRole('article').filter({ hasText: company }).getByRole('link', { name: 'Выбрать рейс' }).click()
     await passenger.getByRole('radio', { name: '1B' }).check()
-    await open(owner, trip)
-    await owner.getByRole('radio', { name: '1B' }).check()
-    await named(owner, 'Забронировать билет').click()
-    await expect(owner.getByText(/оформлен\. Место 1B/)).toBeVisible()
+    await signUp(competingPassenger, competingAccount, 'Пассажир')
+    await named(competingPassenger, 'Продолжить').click()
+    await expect(competingPassenger).toHaveURL(/#\/trips$/)
+    await open(competingPassenger, trip)
+    await competingPassenger.getByRole('radio', { name: '1B' }).check()
+    await named(competingPassenger, 'Забронировать билет').click()
+    await expect(competingPassenger.getByText(/оформлен\. Место 1B/)).toBeVisible()
     await named(passenger, 'Забронировать билет').click()
     await expect(passenger.getByRole('alert')).toContainText(/место/i)
     await expect(passenger.getByRole('radio', { name: '1B' })).toBeDisabled()
@@ -289,5 +315,36 @@ test('mobile login errors are recoverable and the session survives page reload',
   await named(page, 'Войти').click()
   await expect(page.getByRole('alert')).toContainText('Неверный логин или пароль')
   await login(page, passenger.username)
-  await expect(page.getByRole('link', { name: 'Администрация' })).toHaveCount(0)
+  await expectTabs(page, ['Найти рейс', 'Мои билеты'])
+  await expectForbiddenTab(page, 'organizations')
+  await expectForbiddenTab(page, 'carrier')
+  await expectForbiddenTab(page, 'admin')
+})
+
+test('guest searches and portal reviewers get only their operational tab', async ({ page, request }) => {
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'Найти рейс', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Найти рейсы' })).toBeVisible()
+  await expectTabs(page, ['Найти рейс'])
+
+  const adminName = process.env.BTT_E2E_ADMIN_USERNAME
+  const adminPassword = process.env.BTT_E2E_ADMIN_PASSWORD
+  if (!adminName || !adminPassword) return
+
+  const auth = await request.post('/api/v1/auth/token', { data: { username: adminName, password: adminPassword } })
+  expect(auth.ok()).toBe(true)
+  const { token } = await auth.json()
+  for (const role of ['REGISTRATION_MANAGER', 'REGISTRATION_APPROVER']) {
+    const user = account(role.toLowerCase())
+    const created = await request.post('/api/v1/users', {
+      headers: { Authorization: `Bearer ${token}` }, data: { ...user, password, roleNames: [role] },
+    })
+    expect(created.status()).toBe(201)
+    await login(page, user.username)
+    await expectTabs(page, ['Найти рейс', 'Администрация'])
+    await expectForbiddenTab(page, 'tickets')
+    await expectForbiddenTab(page, 'organizations')
+    await expectForbiddenTab(page, 'carrier')
+    await page.getByRole('button', { name: 'Выйти' }).click()
+  }
 })

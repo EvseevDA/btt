@@ -34,7 +34,7 @@ class TripRepositoryCustomImpl extends JpaQueries implements TripRepositoryCusto
                     + ")";
     private static final String TRIPS =
             """
-            select t as trip, case when
+            select t as trip, o.name as carrierName, case when
             """
                     + SALE_OPEN
                     + " then "
@@ -147,6 +147,7 @@ class TripRepositoryCustomImpl extends JpaQueries implements TripRepositoryCusto
     private static TripDto toDto(Tuple row) {
         var trip = row.get("trip", TripEntity.class);
         return new TripDto(
+                        row.get("carrierName", String.class),
                         trip.getId(),
                         trip.getRoute().getId(),
                         trip.getTransporter().getId(),

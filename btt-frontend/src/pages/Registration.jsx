@@ -101,7 +101,7 @@ export function CreateRegistration({ api, session, kinds, type }) {
     <a className="back" href={type === 4 ? '#/admin' : '#/carrier'}>← К кабинету</a>
     <PageTitle title={requestTypes[type]}>Сначала сохраните черновик, затем подайте заявление из его карточки.</PageTitle>
     <form className="panel stack" onSubmit={submit}>
-      {type === 4 ? <OrganizationPicker api={api} onSelect={setOrganization} /> :
+      {type === 4 ? <OrganizationPicker api={api} endpoint="/transporter-organizations" onSelect={setOrganization} /> :
         <Field label="Организация"><select value={organization} required onChange={event => setOrganization(event.target.value)}>
           <option value="" disabled>Выберите организацию</option>
           {orgs.map(org => <option key={org.id} value={org.id}>{org.name}</option>)}

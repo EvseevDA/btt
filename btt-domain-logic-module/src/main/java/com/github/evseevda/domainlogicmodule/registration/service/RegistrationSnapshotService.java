@@ -1,6 +1,9 @@
 package com.github.evseevda.domainlogicmodule.registration.service;
 
 import com.github.evseevda.domainlogic.model.TransporterSnapshotInput;
+import com.github.evseevda.domainlogicmodule.catalog.repository.TransportKindRepository;
+import com.github.evseevda.domainlogicmodule.organization.repository.OrganizationRepository;
+import com.github.evseevda.domainlogicmodule.registration.certificate.service.RegistrationCertificateNumberService;
 import com.github.evseevda.domainlogicmodule.registration.repository.RegistrationSnapshotRepository;
 import java.util.HashSet;
 import java.util.UUID;
@@ -14,10 +17,21 @@ import tools.jackson.databind.ObjectMapper;
 @Profile("!mock-api")
 class RegistrationSnapshotService {
     private final RegistrationSnapshotRepository repository;
+    private final OrganizationRepository organizations;
+    private final TransportKindRepository transportKinds;
+    private final RegistrationCertificateNumberService certificateNumberService;
     private final ObjectMapper json;
 
-    RegistrationSnapshotService(RegistrationSnapshotRepository repository, ObjectMapper json) {
+    RegistrationSnapshotService(
+            RegistrationSnapshotRepository repository,
+            OrganizationRepository organizations,
+            TransportKindRepository transportKinds,
+            RegistrationCertificateNumberService certificateNumberService,
+            ObjectMapper json) {
         this.repository = repository;
+        this.organizations = organizations;
+        this.transportKinds = transportKinds;
+        this.certificateNumberService = certificateNumberService;
         this.json = json;
     }
 
@@ -99,12 +113,14 @@ class RegistrationSnapshotService {
                         license.getIssuingAuthority().strip());
             }
         }
-        saveCertificateVersion(id, version, initial, cancellation, description);
+        saveCertificateVersion(id, organization, kind, version, initial, cancellation, description);
         return id;
     }
 
     private void saveCertificateVersion(
             UUID transporter,
+            UUID organization,
+            UUID transportKind,
             UUID version,
             boolean initial,
             boolean cancellation,
@@ -113,7 +129,18 @@ class RegistrationSnapshotService {
         UUID previous = null;
         if (initial) {
             certificate = UUID.randomUUID();
-            repository.insertCertificate(certificate, transporter, "BTT-" + certificate);
+            var organizationEntity =
+                    organizations
+                            .findById(organization)
+                            .orElseThrow(() -> new IllegalStateException("Организация не найдена"));
+            var transportKindEntity =
+                    transportKinds
+                            .findById(transportKind)
+                            .orElseThrow(() -> new IllegalStateException("Вид транспорта не найден"));
+            repository.insertCertificate(
+                    certificate,
+                    transporter,
+                    certificateNumberService.generateNumber(organizationEntity, transportKindEntity));
         } else {
             certificate = repository.getCertificateIdByTransporterIdWithLock(transporter);
             previous = repository.getLatestCertificateVersionIdByCertificateId(certificate);

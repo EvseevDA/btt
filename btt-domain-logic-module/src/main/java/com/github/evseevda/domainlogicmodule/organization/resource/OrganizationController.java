@@ -2,7 +2,7 @@ package com.github.evseevda.domainlogicmodule.organization.resource;
 
 import com.github.evseevda.domainlogic.api.OrganizationsApi;
 import com.github.evseevda.domainlogic.model.AccountSummary;
-import com.github.evseevda.domainlogic.model.NewAccountCredentials;
+import com.github.evseevda.domainlogic.model.CreateOrganizationMember;
 import com.github.evseevda.domainlogic.model.RegisterRepresentative;
 import com.github.evseevda.domainlogic.model.JoinOrganization;
 import com.github.evseevda.domainlogic.model.OrganizationMemberPermissions;
@@ -45,7 +45,7 @@ public class OrganizationController implements OrganizationsApi {
 
     /** Создаёт аккаунт сотрудника в организации пользователя. */
     @Override
-    public ResponseEntity<AccountSummary> createOrganizationMember(UUID organizationId, NewAccountCredentials form) {
+    public ResponseEntity<AccountSummary> createOrganizationMember(UUID organizationId, CreateOrganizationMember form) {
         var service = memberships.getIfAvailable();
         return service == null ? ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build()
                 : ResponseEntity.status(HttpStatus.CREATED).body(service.createOrganizationMember(organizationId, form));

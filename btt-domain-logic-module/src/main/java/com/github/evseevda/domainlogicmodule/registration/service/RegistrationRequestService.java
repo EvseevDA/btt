@@ -106,7 +106,8 @@ public class RegistrationRequestService implements WorkflowJobHandler {
             }
         }
         UUID id = UUID.randomUUID();
-        repository.insertRequest(id, transporter, organization, source, data, actor, type);
+        repository.insertRequest(id, transporter, organization, source, data, actor, type,
+                type == 1 ? form.getTransporterData().getName() : null);
         return getRegistrationRequestById(id, false).dto();
     }
 
@@ -228,7 +229,7 @@ public class RegistrationRequestService implements WorkflowJobHandler {
         return request.dto();
     }
 
-    /** Ставит в очередь отзыв заявления, доступный только подателю до согласования. */
+    /** Ставит в очередь отзыв открытого заявления по запросу его заявителя. */
     @Transactional
     public TransporterRequestDto withdrawRegistrationRequest(UUID requestId) {
         var request = getRegistrationRequestById(requestId, true);

@@ -65,6 +65,8 @@ class TripRepositoryCustomImpl extends JpaQueries implements TripRepositoryCusto
             UUID route,
             UUID transporter,
             UUID kind,
+            UUID departurePointId,
+            UUID destinationPointId,
             String source,
             String destination,
             String carrier,
@@ -81,6 +83,8 @@ class TripRepositoryCustomImpl extends JpaQueries implements TripRepositoryCusto
                 where (:route is null or r.id = :route)
                   and t.status <> CANCELLED
                   and (:transporter is null or c.id = :transporter)
+                  and (:departurePoint is null or r.departurePoint.id = :departurePoint)
+                  and (:destinationPoint is null or r.destinationPoint.id = :destinationPoint)
                   and (:kind is null or r.transportKind.id = :kind)
                   and (:source = '' or locate(lower(:source), lower(r.source)) > 0)
                   and (:dest = '' or locate(lower(:dest), lower(r.dest)) > 0)
@@ -106,6 +110,8 @@ class TripRepositoryCustomImpl extends JpaQueries implements TripRepositoryCusto
                 .setParameter("route", route)
                 .setParameter("transporter", transporter)
                 .setParameter("kind", kind)
+                .setParameter("departurePoint", departurePointId)
+                .setParameter("destinationPoint", destinationPointId)
                 .setParameter("source", source)
                 .setParameter("dest", destination)
                 .setParameter("carrier", carrier)

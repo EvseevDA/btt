@@ -164,3 +164,53 @@ details[open] > summary { margin-bottom: 1rem; }
   .seat-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .seat-row > button { grid-column: 1 / -1; justify-self: start; }
 }
+
+.switches.section-tabs .menu-tab {
+  color: #23395a;
+  background: #e8eef8;
+  border-color: #cad7e9;
+}
+.switches.section-tabs .menu-tab:hover { background: #dce7f7; }
+.switches.section-tabs .menu-tab[aria-pressed="true"] { color: white; background: #30517e; border-color: #30517e; }
+button.secondary.filter-button { color: #674016; background: #fff1d2; border-color: #e6c891; }
+button.secondary.filter-button:hover { background: #ffe6ae; }
+.picker.has-value input { padding-inline-end: 2.3rem; }
+button.picker-clear {
+  position: absolute;
+  inset-inline-end: .3rem;
+  top: 1.65rem;
+  display: grid;
+  place-items: center;
+  width: 1.85rem;
+  min-height: 1.85rem;
+  padding: 0;
+  color: #34445a;
+  background: transparent;
+  font-size: 1.2rem;
+  line-height: 1;
+}
+button.picker-clear:hover { background: #e8eef8; }
+.picker-popup { top: 4.3rem; }
+.trip-card-action.trip-fare { flex-direction: column; align-items: flex-end; gap: .45rem; }
+.trip-meta { display: flex; align-items: center; gap: .4rem; }
+.transport-icon { display: inline-block; font-size: 1.1rem; }
+.seat-map { display: flex; flex-wrap: wrap; max-width: none; }
+.seat {
+  display: inline-grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: .35rem;
+  align-items: start;
+  width: min(100%, max(5.5rem, calc(var(--seat-content) + 3rem)));
+  font-variant-numeric: tabular-nums;
+}
+.seat > span { display: grid; gap: .15rem; }
+.booking-dialog {
+  width: min(28rem, calc(100% - 2rem));
+  border: 1px solid var(--border);
+  border-radius: .75rem;
+  color: var(--navy);
+  padding: 1.5rem;
+}
+.booking-dialog::backdrop { background: #14243880; }
+.booking-dialog .actions { margin-top: 1rem; }
+.registration-number { overflow-wrap: anywhere; }

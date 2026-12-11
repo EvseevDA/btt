@@ -49,6 +49,8 @@ public class TripReadService {
                 filter.route(),
                 filter.transporter(),
                 filter.kind(),
+                filter.departurePointId(),
+                filter.destinationPointId(),
                 normalizeFilterText(filter.source()),
                 normalizeFilterText(filter.destination()),
                 normalizeFilterText(filter.carrier()),
@@ -83,9 +85,11 @@ public class TripReadService {
      * @param route идентификатор маршрута
      * @param transporter идентификатор перевозчика
      * @param kind идентификатор вида транспорта
+     * @param departurePointId идентификатор пункта отправления
+     * @param destinationPointId идентификатор пункта назначения
      * @param source фрагмент названия пункта отправления
      * @param destination фрагмент названия пункта назначения
-     * @param carrier фрагмент названия организации перевозчика
+     * @param carrier фрагмент названия перевозчика
      * @param from нижняя граница отправления включительно
      * @param until верхняя граница отправления исключительно
      * @param minPrice минимальный тариф
@@ -96,6 +100,8 @@ public class TripReadService {
             UUID route,
             UUID transporter,
             UUID kind,
+            UUID departurePointId,
+            UUID destinationPointId,
             String source,
             String destination,
             String carrier,

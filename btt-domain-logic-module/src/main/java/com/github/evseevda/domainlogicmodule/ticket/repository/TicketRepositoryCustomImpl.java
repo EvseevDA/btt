@@ -18,8 +18,6 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import org.hibernate.LockMode;
-import org.hibernate.query.SelectionQuery;
 
 /** Управляет доступом к билетам и блокировками инвентаря рейса. */
 class TicketRepositoryCustomImpl extends JpaQueries implements TicketRepositoryCustom {
@@ -149,25 +147,6 @@ class TicketRepositoryCustomImpl extends JpaQueries implements TicketRepositoryC
                                 TripSeatEntity.class,
                                 new TripSeatEntity.Key(trip, code),
                                 LockModeType.PESSIMISTIC_WRITE));
-    }
-
-    /** Блокирует первое свободное место, пропуская места, занятые другой транзакцией. */
-    @Override
-    public Optional<TripSeatEntity> findAvailableSeatByTripIdWithLock(UUID trip, int booked) {
-        var query =
-                createTypedQuery(
-                                """
-                select s from TripSeatEntity s where s.id.tripId = :trip
-                    and not exists (select b.id from TicketEntity b where b.trip.id = :trip
-                        and b.seatCode = s.id.seatCode and b.status = :booked)
-                order by s.id.seatCode
-                """,
-                                TripSeatEntity.class)
-                        .setParameter("trip", trip)
-                        .setParameter("booked", TicketStatus.fromId(booked))
-                        .setMaxResults(1);
-        query.unwrap(SelectionQuery.class).setHibernateLockMode(LockMode.UPGRADE_SKIPLOCKED);
-        return findSingleResult(query);
     }
 
     private static TicketDto toDto(TicketEntity ticket) {

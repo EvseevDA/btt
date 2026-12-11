@@ -34,6 +34,4 @@ interface TicketRepositoryCustom {
     /** Блокирует конкретное место, ожидая освобождения блокировки при конкуренции. */
     Optional<TripSeatEntity> findSeatByTripIdAndCodeWithLock(UUID trip, String code);
 
-    /** Блокирует первое свободное место, пропуская места, занятые другой транзакцией. */
-    Optional<TripSeatEntity> findAvailableSeatByTripIdWithLock(UUID trip, int booked);
 }

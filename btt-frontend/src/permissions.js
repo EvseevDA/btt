@@ -21,6 +21,7 @@ export function canOpenSection(section, session) {
     case 'tickets': return isPassenger(session)
     case 'organizations': return isOrganizationAccount(session) || canSeeAllOrganizations(session)
     case 'carrier': return canUseCarrierOffice(session)
+    case 'certificates': return canUseCarrierOffice(session) || Boolean(session && canAdmin(session.permissions))
     case 'admin': return Boolean(session && canAdmin(session.permissions))
     default: return false
   }

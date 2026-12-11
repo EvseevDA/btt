@@ -18,6 +18,8 @@ interface TripRepositoryCustom {
             UUID route,
             UUID transporter,
             UUID kind,
+            UUID departurePointId,
+            UUID destinationPointId,
             String source,
             String destination,
             String carrier,

@@ -1,7 +1,7 @@
 import { canSeeAllOrganizations, hasOrganizationPermission, isOrganizationRepresentative, organizationPermissions } from '../permissions'
 import { useCallback, useState } from 'react'
 import { dateTime, post, query } from '../api'
-import { Badge, Empty, Field, FilterPanel, PageTitle, Pager, Resource, Status, Tabs } from '../ui'
+import { Badge, Empty, Field, FilterPanel, PageTitle, Pager, Resource, SelectField, Status, Tabs } from '../ui'
 import { useAction, useResource } from '../hooks'
 import { values } from '../api'
 import { AccountFields, OrganizationFields } from './Auth'
@@ -21,7 +21,7 @@ export function Organizations({ api, session }) {
       items={[['organizations', 'Мои организации'], ['requests', 'Заявки']]} />
     {tab === 'requests' ? <OrganizationQueue api={api} session={session} /> : <>
       {!session.organizations.length && <div className="actions">
-        <button className="secondary" aria-expanded={form} onClick={() => setForm(!form)}>Подключить организацию</button>
+        <button aria-expanded={form} onClick={() => setForm(!form)}>Подключить организацию</button>
       </div>}
       {form && <section className="panel section">
         <h2>Подключение организации</h2>
@@ -75,11 +75,9 @@ export function OrganizationQueue({ api, session, admin = false }) {
   const requests = useResource(load, { poll: 4000 })
   return <section className="section">
     <h2>{admin ? 'Подключение организаций' : 'Заявки организаций'}</h2>
-    <FilterPanel><div className="filter-row"><Field label="Статус заявки">
-      <select value={status} onChange={event => { setStatus(event.target.value); setOffset(0) }}>
-        <option value="">Все</option>{Object.entries(labels).map(([key, label]) => <option value={key} key={key}>{label}</option>)}
-      </select>
-    </Field></div></FilterPanel>
+    <FilterPanel><div className="filter-row"><SelectField label="Статус заявки" placeholder="Все" value={status}
+      options={Object.entries(labels).map(([value, label]) => ({ value, label }))}
+      onChange={value => { setStatus(value); setOffset(0) }} /></div></FilterPanel>
     <Resource value={requests}>{data => <>
       {!data.length && <Empty>Заявок пока нет.</Empty>}
       <div className="results">{data.map(item => <article className="panel org-card" key={item.id}>
@@ -137,14 +135,14 @@ export function OrganizationRequest({ api, session, id, refreshSession }) {
 }
 
 function ReviewOrganization({ action, submit }) {
-  const [approved, setApproved] = useState(true)
+  const [result, setResult] = useState('true')
+  const approved = result === 'true'
   return <form className="stack" onSubmit={event => {
     const { comment } = values(event)
     submit({ approved, ...(comment.trim() ? { comment: comment.trim() } : {}) })
   }}>
-    <Field label="Результат проверки"><select value={String(approved)} onChange={event => setApproved(event.target.value === 'true')}>
-      <option value="true">Одобрить</option><option value="false">Отклонить</option>
-    </select></Field>
+    <SelectField label="Результат проверки" value={result} onChange={setResult} required
+      options={[{ value: 'true', label: 'Одобрить' }, { value: 'false', label: 'Отклонить' }]} />
     <Field label={approved ? 'Комментарий' : 'Причина отказа'}>
       <textarea name="comment" maxLength={2048} required={!approved} />
     </Field>
@@ -170,11 +168,17 @@ export function Members({ api, session, id }) {
       <form className="stack" onSubmit={async event => {
         const form = event.currentTarget
         const data = values(event)
-        const result = await action.run(() => post(api, `/transporter-organizations/${id}/members`, data),
+        const permissions = canManage ? new FormData(form).getAll('permissions') : []
+        delete data.permissions
+        const result = await action.run(() => post(api, `/transporter-organizations/${id}/members`, { ...data, permissions }),
           'Сотрудник добавлен. Передайте ему логин и пароль.')
         if (result) { form.reset(); members.reload() }
       }}>
         <AccountFields />
+        {canManage && <fieldset className="stack"><legend>Полномочия сотрудника</legend>
+          {Object.entries(organizationPermissions).map(([permission, label]) =>
+            <label key={permission} className="check"><input type="checkbox" name="permissions" value={permission} /> {label}</label>)}
+        </fieldset>}
         <Status error={action.error} notice={action.notice} />
         <button disabled={action.busy}>Создать аккаунт</button>
       </form>

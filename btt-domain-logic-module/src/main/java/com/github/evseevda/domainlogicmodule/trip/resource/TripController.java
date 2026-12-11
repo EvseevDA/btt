@@ -43,6 +43,8 @@ public class TripController implements TripsApi {
     public ResponseEntity<List<TripDto>> listTrips(
             UUID routeId,
             UUID transporterId,
+            UUID departurePointId,
+            UUID destinationPointId,
             String source,
             String destination,
             String carrier,
@@ -63,6 +65,8 @@ public class TripController implements TripsApi {
                                         routeId,
                                         transporterId,
                                         transportKindId,
+                                        departurePointId,
+                                        destinationPointId,
                                         source,
                                         destination,
                                         carrier,

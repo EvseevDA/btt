@@ -1,6 +1,7 @@
 package com.github.evseevda.domainlogicmodule.registration.repository;
 
 import com.github.evseevda.domainlogic.model.RegistrationCertificateDto;
+import com.github.evseevda.domainlogic.model.RegistrationCertificateSummary;
 import com.github.evseevda.domainlogic.model.RegistrationCertificateVersionDto;
 import com.github.evseevda.domainlogic.model.TransporterLicenseDto;
 import com.github.evseevda.domainlogic.model.TransporterVersionDto;
@@ -18,12 +19,17 @@ interface RegistrationHistoryRepositoryCustom {
             UUID transporter,
             Integer type,
             boolean cancellationsOnly,
+            boolean assignedToMe,
             Integer status,
             int limit,
             int offset);
 
     /** Возвращает РУ и идентификатор его последней версии. */
     Optional<RegistrationCertificateDto> findCertificateByTransporterId(UUID transporter);
+
+    /** Читает страницу удостоверений, доступных сотруднику портала или участнику организации. */
+    List<RegistrationCertificateSummary> findAllCertificates(
+            UUID actor, boolean administrator, String search, UUID kind, Integer status, int offset, int limit);
 
     /** Возвращает страницу версий РУ от новой к старой. */
     List<RegistrationCertificateVersionDto> findAllCertificateVersionsByCertificateId(

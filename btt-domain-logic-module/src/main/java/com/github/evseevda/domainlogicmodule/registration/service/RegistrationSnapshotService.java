@@ -167,7 +167,7 @@ class RegistrationSnapshotService {
         } else {
             certificate = repository.getCertificateIdByTransporterIdWithLock(transporter);
             previous = repository.getLatestCertificateVersionIdByCertificateId(certificate);
-            repository.updateCertificateVersionStatus(previous, 2);
+            repository.updateCertificateVersionStatus(previous, cancellation ? 3 : 2);
             if (cancellation) {
                 repository.revokeCertificate(certificate);
             }

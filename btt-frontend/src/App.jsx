@@ -5,7 +5,7 @@ import { Empty, Resource } from './ui'
 import { useResource } from './hooks'
 import { Login, Signup } from './pages/Auth'
 import { Members, OrganizationRequest, Organizations } from './pages/Organizations'
-import { Certificate, CreateRegistration, RegistrationDetails } from './pages/Registration'
+import { Certificate, CertificateDirectory, CreateRegistration, RegistrationDetails } from './pages/Registration'
 import { Admin, Carrier, Schedule } from './pages/Operations'
 import { Tickets, TripDetails, TripSearch } from './pages/Trips'
 
@@ -29,6 +29,7 @@ const navigation = [
   ['tickets', 'Мои билеты'],
   ['organizations', 'Организации'],
   ['carrier', 'Перевозчик'],
+  ['certificates', 'Регистрационные удостоверения'],
   ['admin', 'Администрация'],
 ]
 
@@ -122,6 +123,7 @@ function PortalPage({ page, id, subpage, api, session, kinds, refreshSession }) 
   if (page === 'trips' && !id) return <TripSearch api={api} kinds={kinds} />
   if (page === 'tickets' && !id) return <Tickets api={api} />
   if (page === 'organizations' && !id) return <Organizations api={api} session={session} />
+  if (page === 'certificates' && !id) return <CertificateDirectory api={api} kinds={kinds} />
   if (page === 'carrier' && !id) return <Carrier api={api} session={session} kinds={kinds} />
   if (page === 'admin' && !id) return <Admin api={api} session={session} />
   if (page === 'registration' && id === 'new') {

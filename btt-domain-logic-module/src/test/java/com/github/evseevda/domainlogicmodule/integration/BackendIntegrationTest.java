@@ -18,7 +18,6 @@ import java.net.http.HttpResponse;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -104,7 +103,7 @@ class BackendIntegrationTest {
     void organizationAndCarrierWorkflowsEnforcePermissionsAndApplyARevisedDecisionOnlyOnce()
             throws Exception {
         assertEquals(
-                List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14"),
+                List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"),
                 db.sql(
                                 """
                 SELECT version FROM flyway_schema_history WHERE success AND version IS NOT NULL ORDER BY installed_rank
@@ -171,6 +170,7 @@ class BackendIntegrationTest {
         UUID organization = id(expect(200, get(onboard, applicant.token())), "organizationId");
 
         var teammate = createOrganizationMember(organization, applicant);
+        assertEquals("Integration Carrier", onboarding.path("organizationData").path("name").asText());
         assertFalse(
                 db.sql(
                                 """
@@ -196,10 +196,17 @@ class BackendIntegrationTest {
                                         "transporterData",
                                         Map.of("transportKindId", kind, "name", "Test Carrier", "licenses", List.of()))));
         UUID requestId = id(request, "id");
+        assertEquals("РФ.РЕГ.52" + digits + ".Test_Carrier", request.path("requestNumber").asText());
+        assertEquals("Integration Carrier", request.path("organizationName").asText());
         String path = "/registration-requests/" + requestId;
         expect(200, post(path + "/submit", applicant.token(), null));
         expect(202, post(path + "/claim", admin.token(), null));
         registrations.handleJob("blm_save_registration_assignment", command(requestId));
+        var assigned = expect(200, get("/registration-requests?assignedToMe=true", admin.token()));
+        assertTrue(java.util.stream.StreamSupport.stream(assigned.spliterator(), false)
+                .allMatch(item -> id(item, "executorId").equals(admin.id())));
+        assertTrue(java.util.stream.StreamSupport.stream(assigned.spliterator(), false)
+                .anyMatch(item -> id(item, "id").equals(requestId)));
         expect(403, post(path + "/withdraw", teammate.token(), null));
 
         var initial = expect(201, post(path + "/decision", admin.token(), Map.of("type", 1)));
@@ -290,7 +297,7 @@ class BackendIntegrationTest {
                             .asInt());
             expect(200, post(ticketPath + "/cancel", winner.token(), null));
             assertTrue(expect(200, get("/tickets", winner.token())).isEmpty());
-            var rebooked = expect(201, post("/tickets", loser.token(), Map.of("tripId", trip)));
+            var rebooked = expect(201, post("/tickets", loser.token(), Map.of("tripId", trip, "seatCode", "A1")));
             assertEquals("A1", rebooked.path("seatCode").asText());
             assertFalse(
                     expect(200, get("/trips/" + trip + "/seats", winner.token()))
@@ -500,6 +507,11 @@ class BackendIntegrationTest {
         var archivedNumber = versions.get(1).path("certificateNumber").asText();
         assertTrue(latestNumber.matches("РФ\\.\\d{10}\\.TEST_CARRIER\\..+"));
         assertNotEquals(archivedNumber, latestNumber);
+        var certificates = "/registration-certificates?search=" + latestNumber.substring(3, 13);
+        assertEquals(transporter, id(expect(200, get(certificates, owner.token())).get(0), "transporterId"));
+        assertEquals(transporter, id(expect(200, get(certificates, admin.token())).get(0), "transporterId"));
+        assertTrue(expect(200, get(certificates, organizationAccount().token())).isEmpty());
+
         assertEquals(
                 current.get("licenses").get(0).path("licenseNumber"),
                 prior.get("licenses").get(0).path("licenseNumber"));
@@ -512,7 +524,7 @@ class BackendIntegrationTest {
 
     @ParameterizedTest
     @ValueSource(ints = {3, 4})
-    void bothCancellationProcessesRevokeTheOldCertificateVersionAndKeepHistory(int type)
+    void bothCancellationProcessesRevokeTheCertificateVersionsAndKeepHistory(int type)
             throws Exception {
         var admin = account(true);
         var owner = organizationAccount();
@@ -542,7 +554,7 @@ class BackendIntegrationTest {
         var versions = history(transporter, owner);
         assertEquals(2, versions.size());
         assertEquals(3, versions.get(0).path("status").asInt());
-        assertEquals(2, versions.get(1).path("status").asInt());
+        assertEquals(3, versions.get(1).path("status").asInt());
         assertEquals(id(versions.get(0), "id"), id(certificate, "currentVersionId"));
         assertNotEquals(
                 id(snapshot(transporter, versions.get(0), owner).get("licenses").get(0), "id"),
@@ -599,7 +611,7 @@ class BackendIntegrationTest {
                 trip,
                 id(expect(200, get(search + "&maxPrice=100", passenger.token())).get(0), "id"));
         assertTrue(expect(200, get(search + "&maxPrice=90", passenger.token())).isEmpty());
-        expect(201, post("/tickets", passenger.token(), Map.of("tripId", trip)));
+        expect(201, post("/tickets", passenger.token(), Map.of("tripId", trip, "seatCode", "A1")));
         assertTrue(expect(200, get(search, passenger.token())).isEmpty());
         assertEquals(1, expect(200, get("/tickets?tripId=" + trip, passenger.token())).size());
     }
@@ -609,7 +621,7 @@ class BackendIntegrationTest {
         var passenger = account(false);
         UUID trip = scheduledTrip();
         UUID ticket =
-                id(expect(201, post("/tickets", passenger.token(), Map.of("tripId", trip))), "id");
+                id(expect(201, post("/tickets", passenger.token(), Map.of("tripId", trip, "seatCode", "A1"))), "id");
         db.sql(
                         """
                 UPDATE trip SET departure_at = timezone('UTC', now()) - interval '1 hour',
@@ -617,7 +629,7 @@ class BackendIntegrationTest {
                 """)
                 .param("trip", trip)
                 .update();
-        expect(409, post("/tickets", passenger.token(), Map.of("tripId", trip)));
+        expect(409, post("/tickets", passenger.token(), Map.of("tripId", trip, "seatCode", "A1")));
         expect(409, post("/tickets/" + ticket + "/cancel", passenger.token(), null));
         assertEquals(
                 1,
@@ -721,14 +733,14 @@ class BackendIntegrationTest {
         assertTrue(publicTrip.hasNonNull("carrierName"));
         expect(200, get("/trips?bookableOnly=true", null));
         expect(401, get("/tickets", null));
-        UUID ticket = id(expect(201, post("/tickets", passenger.token(), Map.of("tripId", trip))), "id");
+        UUID ticket = id(expect(201, post("/tickets", passenger.token(), Map.of("tripId", trip, "seatCode", "A1"))), "id");
         assertEquals("PASSENGER", expect(200, get("/session", passenger.token())).path("accountType").asText());
         assertEquals("PORTAL_STAFF", expect(200, get("/session", administrator.token())).path("accountType").asText());
         assertEquals("ORGANIZATION", expect(200, get("/session", employee.token())).path("accountType").asText());
         for (var account : List.of(administrator, employee)) {
             expect(403, get("/tickets", account.token()));
             expect(403, get("/tickets/" + ticket, account.token()));
-            expect(403, post("/tickets", account.token(), Map.of("tripId", trip)));
+            expect(403, post("/tickets", account.token(), Map.of("tripId", trip, "seatCode", "A1")));
             expect(403, post("/tickets/" + ticket + "/cancel", account.token(), null));
         }
         expect(403, post("/organization-registrations", passenger.token(), organizationForm()));
@@ -742,12 +754,12 @@ class BackendIntegrationTest {
         UUID firstTrip = scheduledTrip();
         UUID secondTrip = scheduledTrip();
         UUID firstTicket =
-                id(expect(201, post("/tickets", first.token(), Map.of("tripId", firstTrip))), "id");
+                id(expect(201, post("/tickets", first.token(), Map.of("tripId", firstTrip, "seatCode", "A1"))), "id");
         UUID otherTicket =
                 id(
-                        expect(201, post("/tickets", second.token(), Map.of("tripId", secondTrip))),
+                        expect(201, post("/tickets", second.token(), Map.of("tripId", secondTrip, "seatCode", "A1"))),
                         "id");
-        expect(201, post("/tickets", first.token(), Map.of("tripId", scheduledTrip())));
+        expect(201, post("/tickets", first.token(), Map.of("tripId", scheduledTrip(), "seatCode", "A1")));
 
         var filtered = expect(200, get("/tickets?tripId=" + firstTrip, first.token()));
         assertEquals(1, filtered.size());
@@ -758,49 +770,12 @@ class BackendIntegrationTest {
     }
 
     @Test
-    void concurrentAutomaticBookingAssignsEachAvailableSeatOnlyOnce() throws Exception {
-        var passengers = List.of(account(false), account(false), account(false));
+    void bookingRequiresAnExplicitSeat() throws Exception {
+        var passenger = account(false);
         UUID trip = scheduledTrip();
-        db.sql("INSERT INTO trip_seat (trip_id, seat_code, price) VALUES (:trip, 'A2', 99.90)")
-                .param("trip", trip)
-                .update();
-        var barrier = new CyclicBarrier(passengers.size());
-        var executor = Executors.newFixedThreadPool(passengers.size());
-        try {
-            var bookings =
-                    passengers.stream()
-                            .map(
-                                    passenger ->
-                                            executor.submit(
-                                                    () -> {
-                                                        barrier.await(5, TimeUnit.SECONDS);
-                                                        return post(
-                                                                "/tickets",
-                                                                passenger.token(),
-                                                                Map.of("tripId", trip));
-                                                    }))
-                            .toList();
-            var responses = new ArrayList<HttpResponse<String>>();
-            for (var booking : bookings) {
-                responses.add(booking.get(15, TimeUnit.SECONDS));
-            }
-            assertEquals(
-                    List.of(201, 201, 409),
-                    responses.stream().map(HttpResponse::statusCode).sorted().toList());
-            assertEquals(
-                    List.of("A1", "A2"),
-                    responses.stream()
-                            .filter(response -> response.statusCode() == 201)
-                            .map(
-                                    response ->
-                                            json.readTree(response.body())
-                                                    .path("seatCode")
-                                                    .asText())
-                            .sorted()
-                            .toList());
-        } finally {
-            executor.shutdownNow();
-        }
+        expect(400, post("/tickets", passenger.token(), Map.of("tripId", trip)));
+        expect(400, post("/tickets", passenger.token(), Map.of("tripId", trip, "seatCode", " ")));
+        expect(201, post("/tickets", passenger.token(), Map.of("tripId", trip, "seatCode", "A1")));
     }
 
     @Test
@@ -966,6 +941,9 @@ class BackendIntegrationTest {
                                 .get(0),
                         "id"));
         assertEquals(2, expect(200, get("/trips/" + tripId + "/seats", passenger.token())).size());
+        var byPoints = "/trips?routeId=" + route + "&departurePointId=" + origin + "&destinationPointId=";
+        assertEquals(tripId, id(expect(200, get(byPoints + destination, null)).get(0), "id"));
+        assertTrue(expect(200, get(byPoints + origin, null)).isEmpty());
         var ticket =
                 expect(
                         201,

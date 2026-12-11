@@ -24,7 +24,7 @@ export function Carrier({ api, kinds, session }) {
       items={[['carriers', 'Перевозчики'], ['requests', 'Заявления']]} />
     {tab === 'requests' ? <>
     {availableTypes.length > 0 && <div className="actions">
-      {availableTypes.map(type => <a key={type} className="button secondary" href={`#/registration/new/${type}`}>{requestTypes[type]}</a>)}
+      {availableTypes.map(type => <a key={type} className="button" href={`#/registration/new/${type}`}>{requestTypes[type]}</a>)}
     </div>}
     <RegistrationQueue api={api} session={session} />
     </> : <section className="section">
@@ -104,8 +104,11 @@ function ScheduleForm({ api, points, carrier }) {
       <SearchPicker label="Пункт назначения" options={options(departure.id)} text={destination.text} required
         onText={text => setDestination(current => ({ ...current, text }))}
         onSelect={id => setDestination(current => ({ ...current, id }))} />
-      <Field label="Отправление"><input type="datetime-local" required name="departureAt" /></Field>
-      <Field label="Прибытие"><input type="datetime-local" required name="arrivalAt" /></Field>
+      <Field label="Отправление" validate={value => value && new Date(value) <= new Date() ? 'Выберите время в будущем.' : ''}><input type="datetime-local" required name="departureAt" /></Field>
+      <Field label="Прибытие" validate={(value, input) => {
+        const departureAt = input.form.elements.departureAt.value
+        return value && departureAt && value <= departureAt ? 'Прибытие должно быть позже отправления.' : ''
+      }}><input type="datetime-local" required name="arrivalAt" /></Field>
     </div>
     <p className="muted">Дата и время указываются в часовом поясе устройства.</p>
     <fieldset className="stack"><legend>Места и цены</legend>
@@ -137,7 +140,7 @@ export function Admin({ api, session }) {
   if (!canAdmin(permissions)) return <Empty>Этот раздел доступен сотрудникам администрации.</Empty>
   const tabs = [
     permissions.includes('organization.registration.decide') && ['organizations', 'Подключение организаций'],
-    permissions.some(permission => permission.startsWith('transporter.')) && ['requests', 'Заявления перевозчиков'],
+    permissions.some(permission => permission.startsWith('transporter.')) && ['requests', 'Заявления'],
     permissions.includes('account.staff.create') && ['staff', 'Сотрудники администрации'],
   ].filter(Boolean)
   const tab = tabs.find(([key]) => key === active)?.[0] || tabs[0]?.[0]
@@ -148,8 +151,8 @@ export function Admin({ api, session }) {
     {tab === 'organizations' && <OrganizationQueue api={api} session={session} admin />}
     {tab === 'requests' && <>
       {permissions.includes('transporter.admin-cancellation.submit') &&
-        <a className="button secondary" href="#/registration/new/4">Подать заявление на отмену регистрации</a>}
-      <RegistrationQueue api={api} session={session} />
+        <a className="button" href="#/registration/new/4">Подать заявление на отмену регистрации</a>}
+      <RegistrationQueue api={api} session={session} admin />
     </>}
   </>
 }

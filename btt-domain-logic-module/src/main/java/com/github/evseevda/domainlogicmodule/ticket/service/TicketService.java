@@ -40,7 +40,7 @@ public class TicketService {
         return repository.findAllTicketsByUserId(user, trip, offset, limit);
     }
 
-    /** Бронирует выбранное или первое доступное место, фиксируя цену места в билете. */
+    /** Бронирует выбранное место, фиксируя цену места в билете. */
     @Transactional
     public TicketDto bookTicket(BookTicket form) {
         UUID user = accounts.requireAccountType(AccountType.PASSENGER);
@@ -106,17 +106,12 @@ public class TicketService {
     }
 
     private TripSeatEntity lockSeat(UUID trip, String code) {
-        if (code != null && !code.isBlank()) {
-            return repository
-                    .findSeatByTripIdAndCodeWithLock(trip, code.strip())
-                    .orElseThrow(
-                            () ->
-                                    new ResponseStatusException(
-                                            HttpStatus.NOT_FOUND, "Место рейса не найдено"));
+        if (code == null || code.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Выберите место");
         }
-        return repository
-                .findAvailableSeatByTripIdWithLock(trip, TicketStatus.BOOKED.getId())
-                .orElseThrow(() -> conflict("Нет свободных мест"));
+        return repository.findSeatByTripIdAndCodeWithLock(trip, code.strip())
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Место рейса не найдено"));
     }
 
     private static ResponseStatusException notFound() {

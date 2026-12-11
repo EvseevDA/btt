@@ -6,6 +6,7 @@ import com.github.evseevda.domainlogic.model.CreateTransporterRequest;
 import com.github.evseevda.domainlogic.model.DecisionDto;
 import com.github.evseevda.domainlogic.model.IssueDecision;
 import com.github.evseevda.domainlogic.model.RegistrationCertificateDto;
+import com.github.evseevda.domainlogic.model.RegistrationCertificateSummary;
 import com.github.evseevda.domainlogic.model.RegistrationCertificateVersionDto;
 import com.github.evseevda.domainlogic.model.ReturnRegistrationDecision;
 import com.github.evseevda.domainlogic.model.ReviewDecisionRevision;
@@ -110,6 +111,15 @@ public class RegistrationController implements RegistrationApi {
                         .body(service.issueRegistrationDecision(requestId, issueDecision));
     }
 
+    /** Возвращает доступные пользователю удостоверения с учётом фильтров. */
+    @Override
+    public ResponseEntity<List<RegistrationCertificateSummary>> listRegistrationCertificates(
+            String search, UUID transportKindId, Integer status, Integer offset, Integer limit) {
+        var service = read.getIfAvailable();
+        return service == null ? ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build()
+                : ResponseEntity.ok(service.findAllCertificates(search, transportKindId, status, offset, limit));
+    }
+
     /** Возвращает страницу истории указанного РУ. */
     @Override
     public ResponseEntity<List<RegistrationCertificateVersionDto>> listCertificateVersions(
@@ -125,13 +135,13 @@ public class RegistrationController implements RegistrationApi {
     /** Возвращает страницу доступных пользователю заявлений перевозчиков. */
     @Override
     public ResponseEntity<List<TransporterRequestDto>> listRegistrationRequests(
-            UUID transporterId, Integer type, Boolean cancellationsOnly, Integer status, Integer offset, Integer limit) {
+            UUID transporterId, Integer type, Boolean cancellationsOnly, Boolean assignedToMe, Integer status, Integer offset, Integer limit) {
         var service = read.getIfAvailable();
         return service == null
                 ? ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build()
                 : ResponseEntity.ok(
                         service.findAllRegistrationRequests(
-                                transporterId, type, Boolean.TRUE.equals(cancellationsOnly), status, offset, limit));
+                                transporterId, type, Boolean.TRUE.equals(cancellationsOnly), Boolean.TRUE.equals(assignedToMe), status, offset, limit));
     }
 
     /** Подаёт черновик заявления и ставит запуск процесса в очередь. */

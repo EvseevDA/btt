@@ -21,7 +21,7 @@ public class TicketController implements TicketsApi {
         this.services = services;
     }
 
-    /** Создаёт билет на выбранное или автоматически назначенное место. */
+    /** Создаёт билет на выбранное пассажиром место. */
     @Override
     public ResponseEntity<TicketDto> bookTicket(BookTicket bookTicket) {
         var service = services.getIfAvailable();

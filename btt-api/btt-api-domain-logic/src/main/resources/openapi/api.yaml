@@ -487,6 +487,12 @@ paths:
         schema:
           type: string
           format: uuid
+      - name: departurePointId
+        in: query
+        schema: {type: string, format: uuid}
+      - name: destinationPointId
+        in: query
+        schema: {type: string, format: uuid}
       - name: source
         in: query
         description: Пункт отправления
@@ -661,6 +667,9 @@ paths:
       - name: cancellationsOnly
         in: query
         description: Оба вида заявлений на отмену регистрации
+        schema: {type: boolean, default: false}
+      - name: assignedToMe
+        in: query
         schema: {type: boolean, default: false}
       - name: status
         in: query
@@ -940,6 +949,35 @@ paths:
           "$ref": "#/components/responses/NotFound"
         '501':
           "$ref": "#/components/responses/NotImplemented"
+  /api/v1/registration-certificates:
+    get:
+      tags: [Registration]
+      operationId: listRegistrationCertificates
+      summary: Удостоверения, доступные текущему пользователю
+      parameters:
+        - name: search
+          in: query
+          schema: {type: string, maxLength: 255}
+        - name: transportKindId
+          in: query
+          schema: {type: string, format: uuid}
+        - name: status
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 2}
+        - name: offset
+          in: query
+          schema: {type: integer, minimum: 0, default: 0}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+      responses:
+        '200':
+          description: Страница регистрационных удостоверений
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/RegistrationCertificateSummary'}
   "/api/v1/registration-certificates/{certificateId}/versions":
     get:
       tags:
@@ -1494,7 +1532,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: {$ref: '#/components/schemas/NewAccountCredentials'}
+            schema: {$ref: '#/components/schemas/CreateOrganizationMember'}
       responses:
         '201':
           description: Сотрудник добавлен в организацию
@@ -1579,6 +1617,15 @@ components:
         email: {type: string, format: email, minLength: 1, maxLength: 255}
         fullName: {type: string, minLength: 1, maxLength: 255}
         password: {type: string, format: password, minLength: 12, maxLength: 64}
+    CreateOrganizationMember:
+      allOf:
+        - $ref: '#/components/schemas/NewAccountCredentials'
+        - type: object
+          properties:
+            permissions:
+              type: array
+              uniqueItems: true
+              items: {$ref: '#/components/schemas/OrganizationPermissionCode'}
     RegisterRepresentative:
       type: object
       required: [account, organization]
@@ -2018,6 +2065,8 @@ components:
       - status
       - createdAt
       properties:
+        organizationName: {type: string}
+        requestNumber: {type: string}
         workflowActionPending: {type: boolean, description: Ожидается применение действия воркером}
         proposedData:
           "$ref": "#/components/schemas/TransporterSnapshotInput"
@@ -2105,6 +2154,17 @@ components:
           pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?$"
           description: Локальная дата и время ISO 8601 без смещения UTC.
           nullable: true
+    RegistrationCertificateSummary:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        transporterId: {type: string, format: uuid}
+        certificateNumber: {type: string}
+        transporterName: {type: string}
+        organizationName: {type: string}
+        organizationInn: {type: string}
+        transportKindId: {type: string, format: uuid}
+        status: {type: integer}
     RegistrationCertificateDto:
       type: object
       required:
@@ -2234,14 +2294,15 @@ components:
       type: object
       required:
       - tripId
+      - seatCode
       properties:
         tripId:
           type: string
           format: uuid
         seatCode:
           type: string
+          minLength: 1
           maxLength: 20
-          nullable: true
     ApiError:
       type: object
       required:

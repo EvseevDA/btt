@@ -2,6 +2,7 @@ package com.github.evseevda.domainlogicmodule.registration.service;
 
 import com.github.evseevda.domainlogic.model.DecisionDto;
 import com.github.evseevda.domainlogic.model.RegistrationCertificateDto;
+import com.github.evseevda.domainlogic.model.RegistrationCertificateSummary;
 import com.github.evseevda.domainlogic.model.RegistrationCertificateVersionDto;
 import com.github.evseevda.domainlogic.model.TransporterRequestDto;
 import com.github.evseevda.domainlogic.model.TransporterSnapshotInput;
@@ -62,7 +63,7 @@ public class RegistrationReadService {
 
     /** Читает страницу доступных заявлений с фильтрами по перевозчику и состоянию. */
     public List<TransporterRequestDto> findAllRegistrationRequests(
-            UUID transporter, Integer type, boolean cancellationsOnly, Integer status, int offset, int limit) {
+            UUID transporter, Integer type, boolean cancellationsOnly, boolean assignedToMe, Integer status, int offset, int limit) {
         var reviewerTypes =
                 Arrays.stream(TransporterRequestType.values())
                         .mapToInt(TransporterRequestType::getId)
@@ -76,12 +77,21 @@ public class RegistrationReadService {
                         transporter,
                         type,
                         cancellationsOnly,
+                        assignedToMe,
                         status,
                         limit,
                         offset)
                 .stream()
                 .map(this::withProposedData)
                 .toList();
+    }
+
+    /** Возвращает страницу РУ для сотрудников портала или организаций пользователя. */
+    public List<RegistrationCertificateSummary> findAllCertificates(
+            String search, UUID transportKindId, Integer status, int offset, int limit) {
+        UUID actor = CurrentAccount.getUserId();
+        return repository.findAllCertificates(actor, canReadAllCertificates(),
+                search == null ? "" : search.strip(), transportKindId, status, offset, limit);
     }
 
     /** Возвращает РУ перевозчика и идентификатор его последней версии. */
@@ -135,12 +145,16 @@ public class RegistrationReadService {
                         .orElseThrow(RegistrationReadService::notFound);
         UUID actor = CurrentAccount.getUserId();
         boolean organizationMember = repository.isOrganizationMember(organization, actor);
-        if (!organizationMember
-                && Arrays.stream(TransporterRequestType.values())
-                        .mapToInt(TransporterRequestType::getId)
-                        .noneMatch(this::canReviewRequestType)) {
+        if (!organizationMember && !canReadAllCertificates()) {
             throw notFound();
         }
+    }
+
+    private boolean canReadAllCertificates() {
+        return CurrentAccount.getPermissions().stream().anyMatch(permission ->
+                permission.startsWith("transporter.")
+                        || permission.equals("account.staff.create")
+                        || permission.equals("organization.registration.decide"));
     }
 
     private boolean mayRepresent(UUID organization, UUID actor) {

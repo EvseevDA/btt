@@ -31,10 +31,11 @@ function validationMessage(input) {
   return ''
 }
 
-export function Field({ label, children, validSelection }) {
+export function Field({ label, children, validSelection, validate }) {
   const id = useId()
   const [error, setError] = useState('')
   const message = validSelection ? '' : error
+  const fieldMessage = input => validationMessage(input) || validate?.(input.value, input) || ''
   return <div className="field">
     <label htmlFor={id}>{label}</label>
     {cloneElement(children, {
@@ -42,12 +43,16 @@ export function Field({ label, children, validSelection }) {
       'aria-invalid': message ? true : undefined,
       'aria-describedby': message ? id + '-error' : undefined,
       onInvalid: event => {
-        setError(validationMessage(event.currentTarget))
+        setError(fieldMessage(event.currentTarget))
         children.props.onInvalid?.(event)
+      },
+      onBlur: event => {
+        children.props.onBlur?.(event)
+        setError(fieldMessage(event.currentTarget))
       },
       onInput: event => {
         children.props.onInput?.(event)
-        if (error) setError(validationMessage(event.currentTarget))
+        if (error) setError(fieldMessage(event.currentTarget))
       },
     })}
     {message && <span className="field-error" id={id + '-error'} role="alert">{message}</span>}
@@ -70,21 +75,24 @@ export function FilterPanel({ children }) {
 
 export function Tabs({ active, items, onChange, label }) {
   return <div className="switches section-tabs" aria-label={label}>{items.map(([id, name]) =>
-    <button key={id} type="button" className={id === active ? 'selected' : 'secondary'}
+    <button key={id} type="button" className="menu-tab"
       aria-pressed={id === active} onClick={() => onChange(id)}>{name}</button>)}</div>
 }
 
-export function SearchPicker({ label, options, text, onText, onSelect, required = false, loading = false }) {
+export function SearchPicker({ label, options, text, onText, onSelect, required = false, loading = false, empty = 'Ничего не найдено.',
+  placeholder, selectedLabel }) {
   const id = useId()
   const input = useRef(null)
   const [hasFocus, setHasFocus] = useState(false)
   const [cursor, setCursor] = useState(-1)
   const [selected, setSelected] = useState(null)
-  const filtered = options.filter(option => option.label.toLocaleLowerCase('ru').includes(text.trim().toLocaleLowerCase('ru')))
+  const confirmed = selectedLabel !== undefined ? selectedLabel === text && Boolean(text) : selected === text
+  const filter = confirmed ? '' : text.trim().toLocaleLowerCase('ru')
+  const filtered = options.filter(option => option.label.toLocaleLowerCase('ru').includes(filter))
   const open = hasFocus
   useEffect(() => {
-    input.current?.setCustomValidity(required && selected !== text ? 'Выберите значение из списка.' : '')
-  }, [required, selected, text])
+    input.current?.setCustomValidity(required && text && !confirmed ? 'Выберите значение из списка.' : '')
+  }, [required, confirmed, text])
 
   function choose(option) {
     setSelected(option.label)
@@ -95,16 +103,25 @@ export function SearchPicker({ label, options, text, onText, onSelect, required 
     setCursor(-1)
   }
 
-  return <div className="picker">
-    <Field label={label} validSelection={selected != null && selected === text}>
+  function clear() {
+    setSelected(null)
+    onText('')
+    onSelect?.('')
+    setCursor(-1)
+    input.current.focus()
+    setHasFocus(true)
+  }
+
+  return <div className={`picker${text ? ' has-value' : ''}`}>
+    <Field label={label} validSelection={confirmed}>
       <input ref={input} role="combobox" aria-controls={id} aria-expanded={open}
         aria-activedescendant={open && cursor >= 0 ? id + '-' + cursor : undefined}
-        value={text} autoComplete="off" maxLength={255} required={required}
-        onFocus={() => setHasFocus(true)} onBlur={() => { setHasFocus(false); setCursor(-1) }}
+        value={text} placeholder={placeholder} autoComplete="off" maxLength={255} required={required}
+        onFocus={() => setHasFocus(true)} onClick={() => setHasFocus(true)} onBlur={() => { setHasFocus(false); setCursor(-1) }}
         onChange={event => {
           setSelected(null)
-          onText(event.target.value)
           onSelect?.('')
+          onText(event.target.value)
           setHasFocus(true)
           setCursor(-1)
         }}
@@ -122,14 +139,33 @@ export function SearchPicker({ label, options, text, onText, onSelect, required 
           }
         }} />
     </Field>
+    {text && <button className="picker-clear" type="button" aria-label={`Очистить: ${label}`}
+      onPointerDown={event => event.preventDefault()} onClick={clear}>×</button>}
     {open && <div className="picker-popup">
       <ul role="listbox" id={id} aria-label={label}>{filtered.map((option, index) =>
         <li key={option.value} id={id + '-' + index} role="option" aria-selected={cursor === index}
           onPointerDown={event => event.preventDefault()} onClick={() => choose(option)}>{option.label}</li>
       )}</ul>
-      {!filtered.length && <p role="status">{loading ? 'Загрузка…' : 'Ничего не найдено.'}</p>}
+      {!filtered.length && <p role="status">{loading ? 'Загрузка…' : empty}</p>}
     </div>}
   </div>
+}
+
+/** Поиск по вариантам с отдельным значением для отправки формы. */
+export function SelectField({ label, options, value, defaultValue = '', onChange, name, required, placeholder, empty }) {
+  const [uncontrolled, setUncontrolled] = useState(defaultValue)
+  const [query, setQuery] = useState('')
+  const selected = value ?? uncontrolled
+  const selectedLabel = options.find(option => option.value === selected)?.label || ''
+  return <>
+    <SearchPicker label={label} options={options} selectedLabel={selectedLabel} text={selectedLabel || query}
+      required={required} placeholder={placeholder} empty={empty} onText={setQuery}
+      onSelect={next => {
+        if (value === undefined) setUncontrolled(next)
+        onChange?.(next)
+      }} />
+    {name && <input type="hidden" name={name} value={selected} />}
+  </>
 }
 
 export function Empty({ children }) {

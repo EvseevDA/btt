@@ -67,6 +67,10 @@ public class RegistrationCertificateVersionEntity {
     @JoinColumn(name = "transporter_version_id", nullable = false)
     private TransporterVersionEntity transporterVersion;
 
+    /** Номер, указанный в этой версии удостоверения. */
+    @Column(name = "certificate_number", nullable = false, length = 1600)
+    private String certificateNumber;
+
     protected RegistrationCertificateVersionEntity() {}
 
     /** Создаёт новую запись с уже выделенным идентификатором. */
@@ -75,6 +79,7 @@ public class RegistrationCertificateVersionEntity {
             RegistrationCertificateEntity certificate,
             TransporterVersionEntity transporterVersion,
             int versionNumber,
+            String certificateNumber,
             RegistrationCertificateVersionStatus status,
             RegistrationCertificateVersionEntity previousVersion,
             String changeDescription,
@@ -83,6 +88,7 @@ public class RegistrationCertificateVersionEntity {
         this.certificate = certificate;
         this.transporterVersion = transporterVersion;
         this.versionNumber = versionNumber;
+        this.certificateNumber = certificateNumber;
         this.status = status;
         this.previousVersion = previousVersion;
         this.changeDescription = changeDescription;

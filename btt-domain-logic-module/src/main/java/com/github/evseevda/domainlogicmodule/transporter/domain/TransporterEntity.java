@@ -28,6 +28,10 @@ public class TransporterEntity {
     @JoinColumn(name = "organization_id", nullable = false)
     private TransporterOrganizationEntity organization;
 
+    /** Название перевозчика. */
+    @Column(name = "name", nullable = false)
+    private String name;
+
     /** Вид транспорта. */
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "transport_kind_id", nullable = false)
@@ -48,18 +52,21 @@ public class TransporterEntity {
     public TransporterEntity(
             UUID id,
             TransporterOrganizationEntity organization,
+            String name,
             TransportKindEntity transportKind,
             TransporterStatus status,
             LocalDateTime createdAt) {
         this.id = id;
         this.organization = organization;
+        this.name = name;
         this.transportKind = transportKind;
         this.status = status;
         this.createdAt = createdAt;
     }
 
     /** Применяет тип и статус последнего снимка. */
-    public void revise(TransportKindEntity kind, TransporterStatus state) {
+    public void revise(String name, TransportKindEntity kind, TransporterStatus state) {
+        this.name = name;
         transportKind = kind;
         status = state;
     }

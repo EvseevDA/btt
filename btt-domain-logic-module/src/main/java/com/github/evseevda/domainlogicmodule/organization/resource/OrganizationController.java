@@ -1,6 +1,9 @@
 package com.github.evseevda.domainlogicmodule.organization.resource;
 
 import com.github.evseevda.domainlogic.api.OrganizationsApi;
+import com.github.evseevda.domainlogic.model.AccountSummary;
+import com.github.evseevda.domainlogic.model.NewAccountCredentials;
+import com.github.evseevda.domainlogic.model.RegisterRepresentative;
 import com.github.evseevda.domainlogic.model.JoinOrganization;
 import com.github.evseevda.domainlogic.model.OrganizationMemberPermissions;
 import com.github.evseevda.domainlogic.model.OrganizationRequestDto;
@@ -30,6 +33,22 @@ public class OrganizationController implements OrganizationsApi {
             ObjectProvider<OrganizationMembershipService> memberships) {
         this.requests = requests;
         this.memberships = memberships;
+    }
+
+    /** Регистрирует представителя и создаёт заявку на подключение организации. */
+    @Override
+    public ResponseEntity<OrganizationRequestDto> registerRepresentative(RegisterRepresentative form) {
+        var service = requests.getIfAvailable();
+        return service == null ? ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build()
+                : ResponseEntity.status(HttpStatus.CREATED).body(service.registerRepresentative(form));
+    }
+
+    /** Создаёт аккаунт сотрудника в организации пользователя. */
+    @Override
+    public ResponseEntity<AccountSummary> createOrganizationMember(UUID organizationId, NewAccountCredentials form) {
+        var service = memberships.getIfAvailable();
+        return service == null ? ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build()
+                : ResponseEntity.status(HttpStatus.CREATED).body(service.createOrganizationMember(organizationId, form));
     }
 
     /** Подаёт заявку на подключение юридического лица к порталу. */

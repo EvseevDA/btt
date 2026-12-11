@@ -7,6 +7,7 @@ import static com.github.evseevda.domainlogicmodule.workflow.BpmnJobTypes.ORGANI
 import com.github.evseevda.domainlogic.model.JoinOrganization;
 import com.github.evseevda.domainlogic.model.OrganizationRequestDto;
 import com.github.evseevda.domainlogic.model.RegisterOrganization;
+import com.github.evseevda.domainlogic.model.RegisterRepresentative;
 import com.github.evseevda.domainlogic.model.ReviewOrganizationRequest;
 import com.github.evseevda.domainlogicmodule.identity.domain.AccountType;
 import com.github.evseevda.domainlogicmodule.identity.security.CurrentAccount;
@@ -52,6 +53,17 @@ public class OrganizationRequestService implements WorkflowJobHandler {
     @Transactional
     public OrganizationRequestDto submitOrganizationRegistration(RegisterOrganization form) {
         UUID applicant = accounts.requireAccountType(AccountType.ORGANIZATION);
+        return createRegistration(applicant, form);
+    }
+
+    /** Атомарно создаёт аккаунт представителя и заявку на подключение организации. */
+    @Transactional
+    public OrganizationRequestDto registerRepresentative(RegisterRepresentative form) {
+        var account = accounts.createOrganizationAccount(form.getAccount());
+        return createRegistration(account.getId(), form.getOrganization());
+    }
+
+    private OrganizationRequestDto createRegistration(UUID applicant, RegisterOrganization form) {
         UUID request = UUID.randomUUID();
         if (form.getName().isBlank()
                 || form.getLegalAddress().isBlank()
@@ -77,32 +89,12 @@ public class OrganizationRequestService implements WorkflowJobHandler {
                     HttpStatus.CONFLICT, "Заявка организации уже рассматривается", ex);
         }
         workflow.enqueueProcessStart(request, "blm_organization_registration");
-        return getOrganizationRequestById(request);
+        return getOrganizationRequestById(request, false);
     }
 
-    /** Создаёт заявку на членство для текущего пользователя и запускает её проверку. */
-    @Transactional
+    /** Отклоняет создание новых заявок старого процесса вступления. */
     public OrganizationRequestDto submitOrganizationMembership(JoinOrganization form) {
-        UUID applicant = accounts.requireAccountType(AccountType.ORGANIZATION);
-        UUID organization = form.getOrganizationId();
-        boolean exists = repository.existsOrganizationById(organization);
-        if (!exists) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-        }
-        boolean member = repository.isMember(organization, applicant);
-        if (member) {
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT, "Пользователь уже состоит в организации");
-        }
-        UUID request = UUID.randomUUID();
-        try {
-            repository.insertMembership(request, applicant, organization);
-        } catch (DuplicateKeyException ex) {
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT, "Заявка уже рассматривается", ex);
-        }
-        workflow.enqueueProcessStart(request, "blm_organization_membership");
-        return getOrganizationRequestById(request);
+        throw new ResponseStatusException(HttpStatus.GONE, "Аккаунт сотрудника создаёт его организация");
     }
 
     /** Читает заявку, доступную подателю или уполномоченному проверяющему. */

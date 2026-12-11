@@ -138,6 +138,7 @@ public class CatalogService {
 
     private static TransporterDto toDto(TransporterEntity transporter) {
         return new TransporterDto(
+                transporter.getName(),
                 transporter.getId(),
                 transporter.getOrganization().getId(),
                 transporter.getTransportKind().getId(),

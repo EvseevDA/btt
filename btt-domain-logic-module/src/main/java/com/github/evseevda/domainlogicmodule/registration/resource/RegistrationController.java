@@ -125,13 +125,13 @@ public class RegistrationController implements RegistrationApi {
     /** Возвращает страницу доступных пользователю заявлений перевозчиков. */
     @Override
     public ResponseEntity<List<TransporterRequestDto>> listRegistrationRequests(
-            UUID transporterId, Integer type, Integer status, Integer offset, Integer limit) {
+            UUID transporterId, Integer type, Boolean cancellationsOnly, Integer status, Integer offset, Integer limit) {
         var service = read.getIfAvailable();
         return service == null
                 ? ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build()
                 : ResponseEntity.ok(
                         service.findAllRegistrationRequests(
-                                transporterId, type, status, offset, limit));
+                                transporterId, type, Boolean.TRUE.equals(cancellationsOnly), status, offset, limit));
     }
 
     /** Подаёт черновик заявления и ставит запуск процесса в очередь. */

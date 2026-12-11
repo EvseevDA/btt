@@ -1,5 +1,6 @@
 package com.github.evseevda.domainlogicmodule.identity.service;
 
+import com.github.evseevda.domainlogic.model.NewAccountCredentials;
 import com.github.evseevda.domainlogic.model.RegisterUser;
 import com.github.evseevda.domainlogic.model.RoleDto;
 import com.github.evseevda.domainlogic.model.UserAccountDto;
@@ -59,6 +60,14 @@ public class AccountService {
         if (roles != null) {
             roles.stream().distinct().forEach(role -> assignRole(id, role));
         }
+        return getAccountById(id);
+    }
+
+    /** Создаёт аккаунт для регистрации представителя или сотрудника организации. */
+    @Transactional
+    public UserAccountDto createOrganizationAccount(NewAccountCredentials input) {
+        UUID id = createAccount(input.getUsername(), input.getEmail(), input.getFullName(),
+                input.getPassword(), AccountType.ORGANIZATION);
         return getAccountById(id);
     }
 

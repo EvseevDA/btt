@@ -212,6 +212,11 @@ public class RegistrationRequestService implements WorkflowJobHandler {
                     Map.of("revision", revision, "returnReason", returnReason.strip()));
         } else {
             int result = decision.getType().getValue();
+            if (result == 1) {
+                var dto = request.dto();
+                snapshots.reserveNumber(requestId, dto.getOrganizationId(), dto.getTransporterId(),
+                        getRequestTypeId(request), request.proposedData());
+            }
             enqueueWorkflowAction(
                     request,
                     result == 2
@@ -289,6 +294,7 @@ public class RegistrationRequestService implements WorkflowJobHandler {
             String description = repository.findChangeDescriptionByRequestId(id).orElse(null);
             UUID transporter =
                     snapshots.applyRegistrationSnapshot(
+                            id,
                             dto.getOrganizationId(),
                             dto.getTransporterId(),
                             dto.getSourceTransporterVersionId(),

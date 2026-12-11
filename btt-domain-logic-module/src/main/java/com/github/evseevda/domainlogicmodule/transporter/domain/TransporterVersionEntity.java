@@ -32,6 +32,10 @@ public class TransporterVersionEntity {
     @Column(name = "version_number", nullable = false)
     private int versionNumber;
 
+    /** Название перевозчика. */
+    @Column(name = "name", nullable = false)
+    private String name;
+
     /** Вид транспорта. */
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "transport_kind_id", nullable = false)
@@ -53,12 +57,14 @@ public class TransporterVersionEntity {
             UUID id,
             TransporterEntity transporter,
             int versionNumber,
+            String name,
             TransportKindEntity transportKind,
             TransporterStatus status,
             LocalDateTime createdAt) {
         this.id = id;
         this.transporter = transporter;
         this.versionNumber = versionNumber;
+        this.name = name;
         this.transportKind = transportKind;
         this.status = status;
         this.createdAt = createdAt;

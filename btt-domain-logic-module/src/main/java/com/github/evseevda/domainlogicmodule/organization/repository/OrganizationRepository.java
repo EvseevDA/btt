@@ -12,12 +12,12 @@ public interface OrganizationRepository extends JpaRepository<TransporterOrganiz
     /** Проверяет уникальность реквизитов организации. */
     boolean existsByInnOrOgrn(String inn, String ogrn);
 
-    /** Ищет организации по части названия или точным реквизитам. */
+    /** Ищет организации по части названия, ИНН или ОГРН. */
     @Query(
             """
             select o from TransporterOrganizationEntity o
             where (:search = '' or locate(lower(:search), lower(o.name)) > 0
-                or o.inn = :search or o.ogrn = :search)
+                or locate(:search, o.inn) > 0 or locate(:search, o.ogrn) > 0)
             and (:memberId is null or exists (
                 select m from OrganizationMembershipEntity m
                 where m.id.organizationId = o.id and m.id.userId = :memberId

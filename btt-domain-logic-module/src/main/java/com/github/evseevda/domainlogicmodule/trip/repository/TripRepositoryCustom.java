@@ -23,6 +23,7 @@ interface TripRepositoryCustom {
             String carrier,
             LocalDateTime from,
             LocalDateTime until,
+            BigDecimal minPrice,
             BigDecimal maxPrice,
             boolean bookable,
             int offset,

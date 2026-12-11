@@ -17,6 +17,7 @@ interface RegistrationHistoryRepositoryCustom {
             List<Integer> types,
             UUID transporter,
             Integer type,
+            boolean cancellationsOnly,
             Integer status,
             int limit,
             int offset);

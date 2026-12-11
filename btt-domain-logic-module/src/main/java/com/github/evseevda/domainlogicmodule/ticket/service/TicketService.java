@@ -6,6 +6,7 @@ import com.github.evseevda.domainlogicmodule.identity.domain.AccountType;
 import com.github.evseevda.domainlogicmodule.identity.service.AccountService;
 import com.github.evseevda.domainlogicmodule.ticket.domain.TicketStatus;
 import com.github.evseevda.domainlogicmodule.ticket.repository.TicketRepository;
+import com.github.evseevda.domainlogicmodule.trip.domain.TripSeatEntity;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.context.annotation.Profile;
@@ -39,7 +40,7 @@ public class TicketService {
         return repository.findAllTicketsByUserId(user, trip, offset, limit);
     }
 
-    /** Бронирует выбранное или первое доступное место, фиксируя цену рейса в билете. */
+    /** Бронирует выбранное или первое доступное место, фиксируя цену места в билете. */
     @Transactional
     public TicketDto bookTicket(BookTicket form) {
         UUID user = accounts.requireAccountType(AccountType.PASSENGER);
@@ -55,7 +56,7 @@ public class TicketService {
             throw conflict("Бронирование рейса недоступно");
         }
 
-        String seat = lockSeat(trip, form.getSeatCode());
+        var seat = lockSeat(trip, form.getSeatCode());
         UUID ticket = UUID.randomUUID();
         try {
             int inserted =
@@ -63,9 +64,8 @@ public class TicketService {
                             ticket,
                             trip,
                             user,
-                            "BTT-" + ticket,
-                            seat,
-                            fare.price(),
+                            seat.getId().seatCode(),
+                            seat.getPrice(),
                             TicketStatus.BOOKED.getId());
             if (inserted == 0) {
                 throw conflict("Место занято или рейс уже отправился");
@@ -105,17 +105,17 @@ public class TicketService {
                 .orElseThrow(TicketService::notFound);
     }
 
-    private String lockSeat(UUID trip, String code) {
+    private TripSeatEntity lockSeat(UUID trip, String code) {
         if (code != null && !code.isBlank()) {
             return repository
-                    .findSeatCodeByTripIdAndCodeWithLock(trip, code.strip())
+                    .findSeatByTripIdAndCodeWithLock(trip, code.strip())
                     .orElseThrow(
                             () ->
                                     new ResponseStatusException(
                                             HttpStatus.NOT_FOUND, "Место рейса не найдено"));
         }
         return repository
-                .findAvailableSeatCodeByTripIdWithLock(trip, TicketStatus.BOOKED.getId())
+                .findAvailableSeatByTripIdWithLock(trip, TicketStatus.BOOKED.getId())
                 .orElseThrow(() -> conflict("Нет свободных мест"));
     }
 

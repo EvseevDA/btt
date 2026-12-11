@@ -2,6 +2,7 @@ package com.github.evseevda.domainlogicmodule.ticket.repository;
 
 import com.github.evseevda.domainlogic.model.TicketDto;
 import com.github.evseevda.domainlogicmodule.ticket.repository.TicketRepository.TripFareProjection;
+import com.github.evseevda.domainlogicmodule.trip.domain.TripSeatEntity;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
@@ -23,7 +24,6 @@ interface TicketRepositoryCustom {
             UUID ticket,
             UUID trip,
             UUID user,
-            String number,
             String seat,
             BigDecimal price,
             int status);
@@ -32,8 +32,8 @@ interface TicketRepositoryCustom {
     int cancelTicket(UUID id, UUID user, int booked, int cancelled);
 
     /** Блокирует конкретное место, ожидая освобождения блокировки при конкуренции. */
-    Optional<String> findSeatCodeByTripIdAndCodeWithLock(UUID trip, String code);
+    Optional<TripSeatEntity> findSeatByTripIdAndCodeWithLock(UUID trip, String code);
 
     /** Блокирует первое свободное место, пропуская места, занятые другой транзакцией. */
-    Optional<String> findAvailableSeatCodeByTripIdWithLock(UUID trip, int booked);
+    Optional<TripSeatEntity> findAvailableSeatByTripIdWithLock(UUID trip, int booked);
 }

@@ -1,13 +1,15 @@
 import { useCallback, useState } from 'react'
 import { isoLocal, listAll, post } from '../api'
-import { Badge, Empty, Field, PageTitle, Resource, Status } from '../ui'
+import { Badge, Empty, Field, PageTitle, Resource, SearchPicker, Status, Tabs } from '../ui'
 import { useAction, useResource } from '../hooks'
 import { values } from '../api'
+import { AccountFields } from './Auth'
 import { OrganizationQueue } from './Organizations'
 import { RegistrationQueue } from './Registration'
 import { canAdmin, hasOrganizationPermission, requestTypes, submissionPermission } from '../permissions'
 
 export function Carrier({ api, kinds, session }) {
+  const [tab, setTab] = useState('carriers')
   const organizationIds = session.organizations.map(org => org.id).join(',')
   const load = useCallback(async signal => {
     if (!organizationIds) return []
@@ -17,17 +19,21 @@ export function Carrier({ api, kinds, session }) {
   const carriers = useResource(load, { poll: 6000 })
   const availableTypes = [1, 2, 3].filter(type => session.organizations.some(org => hasOrganizationPermission(org, submissionPermission[type])))
   return <>
-    <PageTitle title="Кабинет перевозчика">Регистрация, удостоверения и планирование рейсов.</PageTitle>
+    <PageTitle title="Кабинет перевозчика" />
+    <Tabs active={tab} onChange={setTab} label="Кабинет перевозчика"
+      items={[['carriers', 'Перевозчики'], ['requests', 'Заявления']]} />
+    {tab === 'requests' ? <>
     {availableTypes.length > 0 && <div className="actions">
       {availableTypes.map(type => <a key={type} className="button secondary" href={`#/registration/new/${type}`}>{requestTypes[type]}</a>)}
     </div>}
-    <section className="section"><h2>Перевозчики моих организаций</h2>
+    <RegistrationQueue api={api} session={session} />
+    </> : <section className="section">
       <Resource value={carriers}>{data => <>
         {!data.length && <Empty>Перевозчиков пока нет. Для подачи заявления нужно соответствующее право в организации. <a href="#/organizations">Перейти к организациям</a></Empty>}
         <div className="results">{data.map(carrier => {
           const org = session.organizations.find(item => item.id === carrier.organizationId)
           return <article className="panel org-card" key={carrier.id}>
-            <div><h3>{org?.name}</h3><p className="muted">{kinds.find(kind => kind.id === carrier.transportKindId)?.name}</p></div>
+            <div><h3>{carrier.name}</h3><p className="muted">{org?.name} · {kinds.find(kind => kind.id === carrier.transportKindId)?.name}</p></div>
             <div className="actions"><Badge tone={carrier.status === 1 ? 'green' : ''}>{carrier.status === 1 ? 'Действует' : 'Не действует'}</Badge>
               <a className="button secondary" href={`#/certificates/${carrier.id}`}>Удостоверение</a>
               {carrier.status === 1 && hasOrganizationPermission(org, 'PUBLISH_TRIPS') && <a className="button" href={`#/schedule/${carrier.id}`}>Создать рейс</a>}
@@ -35,8 +41,7 @@ export function Carrier({ api, kinds, session }) {
           </article>
         })}</div>
       </>}</Resource>
-    </section>
-    <RegistrationQueue api={api} session={session} />
+    </section>}
   </>
 }
 
@@ -53,7 +58,7 @@ export function Schedule({ api, id, session, kinds }) {
       const org = session.organizations.find(item => item.id === carrier.organizationId)
       const kind = kinds.find(item => item.id === carrier.transportKindId)?.name
       return <>
-        <PageTitle title="Создать рейс">{org?.name} · {kind}</PageTitle>
+        <PageTitle title="Создать рейс">{carrier.name} · {org?.name} · {kind}</PageTitle>
         {!hasOrganizationPermission(org, 'PUBLISH_TRIPS') || carrier.status !== 1 ? <Empty>Для создания рейсов нужно право публикации и действующая регистрация перевозчика.</Empty>
           : points.length < 2 ? <Empty>Для этого вида транспорта нужно минимум два пункта в справочнике.</Empty>
             : <ScheduleForm key={carrier.transportKindId} api={api} points={points} carrier={id} />}
@@ -64,53 +69,59 @@ export function Schedule({ api, id, session, kinds }) {
 
 function ScheduleForm({ api, points, carrier }) {
   const action = useAction()
-  const [departurePointId, setDeparturePoint] = useState('')
-  const [destinationPointId, setDestinationPoint] = useState('')
+  const [departure, setDeparture] = useState({ id: '', text: '' })
+  const [destination, setDestination] = useState({ id: '', text: '' })
+  const [rows, setRows] = useState([0])
+  const [nextRow, setNextRow] = useState(1)
+  const options = excluded => points.filter(point => point.id !== excluded)
+    .map(point => ({ value: point.id, label: `${point.city}, ${point.name}` }))
+
   async function create(event) {
     const form = values(event)
     const result = await action.run(async () => {
-      const seatCodes = form.seatCodes.split(/[\s,;]+/).filter(Boolean)
+      const seats = rows.map(row => ({ seatCode: form[`seat-${row}`].trim(), price: Number(form[`price-${row}`]) }))
       const departureAt = isoLocal(form.departureAt)
       const arrivalAt = isoLocal(form.arrivalAt)
       if (new Date(departureAt) <= new Date() || arrivalAt <= departureAt) {
         throw new Error('Время отправления должно быть в будущем, а прибытие позже отправления.')
       }
-      if (!seatCodes.length || seatCodes.length > 1000 || new Set(seatCodes).size !== seatCodes.length || seatCodes.some(code => code.length > 20)) {
-        throw new Error('Укажите от 1 до 1000 уникальных кодов мест длиной до 20 символов.')
+      if (!departure.id || !destination.id || departure.id === destination.id) {
+        throw new Error('Выберите два разных пункта из справочника.')
       }
-      return post(api, '/trips', { transporterId: carrier, departurePointId, destinationPointId, departureAt, arrivalAt,
-        basePrice: Number(form.basePrice), seatCodes })
+      if (new Set(seats.map(seat => seat.seatCode)).size !== seats.length) {
+        throw new Error('Коды мест должны различаться.')
+      }
+      return post(api, '/trips', { transporterId: carrier, departurePointId: departure.id,
+        destinationPointId: destination.id, departureAt, arrivalAt, seats })
     })
     if (result) location.hash = `#/trips/${result.id}`
   }
   return <form className="panel stack" onSubmit={create}>
     <div className="fields">
-      <PointField label="Пункт отправления" points={points} value={departurePointId}
-        excluded={destinationPointId} onChange={setDeparturePoint} />
-      <PointField label="Пункт назначения" points={points} value={destinationPointId}
-        excluded={departurePointId} onChange={setDestinationPoint} />
-    </div>
-    <div className="fields">
+      <SearchPicker label="Пункт отправления" options={options(destination.id)} text={departure.text} required
+        onText={text => setDeparture(current => ({ ...current, text }))}
+        onSelect={id => setDeparture(current => ({ ...current, id }))} />
+      <SearchPicker label="Пункт назначения" options={options(departure.id)} text={destination.text} required
+        onText={text => setDestination(current => ({ ...current, text }))}
+        onSelect={id => setDestination(current => ({ ...current, id }))} />
       <Field label="Отправление"><input type="datetime-local" required name="departureAt" /></Field>
       <Field label="Прибытие"><input type="datetime-local" required name="arrivalAt" /></Field>
     </div>
     <p className="muted">Дата и время указываются в часовом поясе устройства.</p>
-    <Field label="Цена билета, ₽"><input type="number" min="0" max="9999999999.99" step="0.01" required name="basePrice" /></Field>
-    <Field label="Коды мест"><textarea name="seatCodes" required maxLength={22000} placeholder="Например: 1A, 1B, 2A, 2B" /></Field>
+    <fieldset className="stack"><legend>Места и цены</legend>
+      {rows.map((row, index) => <div className="seat-row" key={row}>
+        <Field label={`Код места ${index + 1}`}><input name={`seat-${row}`} required maxLength={20}
+          pattern=".*\S.*" title="Введите код места." /></Field>
+        <Field label="Цена за место, ₽"><input name={`price-${row}`} type="number" min="0" max="9999999999.99" step="0.01" required /></Field>
+        <button type="button" className="secondary" disabled={rows.length === 1}
+          onClick={() => setRows(current => current.filter(key => key !== row))}>Убрать</button>
+      </div>)}
+      <button type="button" className="secondary" disabled={rows.length === 1000}
+        onClick={() => { setRows(current => [...current, nextRow]); setNextRow(nextRow + 1) }}>Добавить место</button>
+    </fieldset>
     <Status error={action.error} />
     <button disabled={action.busy}>Опубликовать рейс</button>
   </form>
-}
-
-function PointField({ label, points, value, excluded, onChange }) {
-  return <Field label={label}>
-    <select required value={value} onChange={event => onChange(event.target.value)}>
-      <option value="" disabled>Выберите пункт</option>
-      {points.map(point => <option key={point.id} value={point.id} disabled={point.id === excluded}>
-        {point.city}, {point.name}
-      </option>)}
-    </select>
-  </Field>
 }
 
 const roles = {
@@ -121,24 +132,41 @@ const roles = {
 }
 
 export function Admin({ api, session }) {
-  const [form, setForm] = useState('')
+  const [active, setActive] = useState('')
   const { permissions } = session
   if (!canAdmin(permissions)) return <Empty>Этот раздел доступен сотрудникам администрации.</Empty>
+  const tabs = [
+    permissions.includes('organization.registration.decide') && ['organizations', 'Подключение организаций'],
+    permissions.some(permission => permission.startsWith('transporter.')) && ['requests', 'Заявления перевозчиков'],
+    permissions.includes('account.staff.create') && ['staff', 'Сотрудники администрации'],
+  ].filter(Boolean)
+  const tab = tabs.find(([key]) => key === active)?.[0] || tabs[0]?.[0]
   return <>
-    <PageTitle title="Администрация">Сотрудники и рассмотрение заявлений.</PageTitle>
-    <div className="actions">
-      {permissions.includes('account.staff.create') && <button className="secondary" aria-expanded={form === 'staff'} onClick={() =>
-        setForm(form === 'staff' ? '' : 'staff')}>Добавить сотрудника</button>}
-      {permissions.includes('transporter.admin-cancellation.submit') && <a className="button secondary" href="#/registration/new/4">Подать заявление на отмену регистрации</a>}
-    </div>
-    {form === 'staff' && <StaffForm api={api} />}
-    {permissions.includes('organization.registration.decide') && <OrganizationQueue api={api} session={session} admin />}
-    {permissions.some(permission => permission.startsWith('transporter.')) && <RegistrationQueue api={api} session={session} />}
+    <PageTitle title="Администрация" />
+    <Tabs active={tab} items={tabs} onChange={setActive} label="Администрация" />
+    {tab === 'staff' && <StaffForm api={api} />}
+    {tab === 'organizations' && <OrganizationQueue api={api} session={session} admin />}
+    {tab === 'requests' && <>
+      {permissions.includes('transporter.admin-cancellation.submit') &&
+        <a className="button secondary" href="#/registration/new/4">Подать заявление на отмену регистрации</a>}
+      <RegistrationQueue api={api} session={session} />
+    </>}
   </>
+}
+
+const inheritedRoles = {
+  PORTAL_ADMIN: ['REGISTRATION_MANAGER', 'REGISTRATION_EXECUTOR', 'REGISTRATION_APPROVER'],
+  REGISTRATION_MANAGER: ['REGISTRATION_EXECUTOR'],
 }
 
 function StaffForm({ api }) {
   const action = useAction()
+  const [selected, setSelected] = useState([])
+  function toggle(role, checked) {
+    setSelected(current => checked
+      ? [...current.filter(item => !inheritedRoles[role]?.includes(item)), role]
+      : current.filter(item => item !== role))
+  }
   return <section className="panel section">
     <h2>Новый сотрудник</h2>
     <form className="stack" onSubmit={event => {
@@ -151,17 +179,18 @@ function StaffForm({ api }) {
         const account = await post(api, '/users', { fullName: data.get('fullName'), username: data.get('username'),
           email: data.get('email'), password: data.get('password'), roleNames })
         form.reset()
+        setSelected([])
         return account
       }, 'Аккаунт сотрудника создан.')
     }}>
-      <div className="fields">
-        <Field label="Имя и фамилия"><input name="fullName" required maxLength={255} /></Field>
-        <Field label="Электронная почта"><input name="email" type="email" required maxLength={255} /></Field>
-        <Field label="Логин сотрудника"><input name="username" required maxLength={100} autoComplete="off" /></Field>
-        <Field label="Пароль сотрудника"><input name="password" type="password" required minLength={12} maxLength={64} autoComplete="new-password" /></Field>
-      </div>
+      <AccountFields />
       <fieldset className="stack"><legend>Роли</legend>
-        {Object.entries(roles).map(([key, label]) => <label key={key} className="check"><input type="checkbox" name="roleNames" value={key} /> {label}</label>)}
+        {Object.entries(roles).map(([key, label]) => {
+          const inherited = selected.some(role => inheritedRoles[role]?.includes(key))
+          return <label key={key} className="check"><input type="checkbox" name="roleNames" value={key}
+            checked={inherited || selected.includes(key)} disabled={inherited}
+            onChange={event => toggle(key, event.target.checked)} /> {label}{inherited && ' · входит в выбранную роль'}</label>
+        })}
       </fieldset>
       <Status error={action.error} notice={action.notice} />
       <button disabled={action.busy}>Создать аккаунт сотрудника</button>

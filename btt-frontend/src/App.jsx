@@ -80,8 +80,7 @@ export default function App() {
 
   let content
   if (page === 'signup') {
-    content = <Signup publicApi={anonymous} api={api} signedIn={Boolean(token)} login={login}
-      session={session} refreshSession={session.reload} />
+    content = <Signup key={id} representative={id === 'representative'} publicApi={anonymous} signedIn={Boolean(token)} login={login} />
   } else if (page === 'trips' && !token) {
     content = <Resource value={kinds}>{catalog =>
       <PortalPage key={route.join('/')} page={page} id={id} api={api} kinds={catalog} />
@@ -107,7 +106,7 @@ export default function App() {
       <div className="account">
         {token ? <>
           {session.data && <span>{session.data.account.fullName}</span>}<button className="logout" onClick={logout}>Выйти</button>
-        </> : <a href="#/login">Войти</a>}
+        </> : <a href="#/login" aria-current={page === 'login' || page === 'signup' ? 'page' : undefined}>Вход и регистрация</a>}
       </div>
     </div></header>
     <main tabIndex={-1} id="main" className="container">

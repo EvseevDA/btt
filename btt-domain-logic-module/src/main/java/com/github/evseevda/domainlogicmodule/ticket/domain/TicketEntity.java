@@ -36,10 +36,6 @@ public class TicketEntity {
     @JoinColumn(name = "user_id", nullable = false)
     private UserAccountEntity user;
 
-    /** Номер билета. */
-    @Column(name = "ticket_number", nullable = false, unique = true, length = 100)
-    private String ticketNumber;
-
     /** Код места в пределах рейса. */
     @Column(name = "seat_code", length = 20)
     private String seatCode;
@@ -64,7 +60,6 @@ public class TicketEntity {
             UUID id,
             TripEntity trip,
             UserAccountEntity user,
-            String ticketNumber,
             String seatCode,
             BigDecimal price,
             TicketStatus status,
@@ -72,7 +67,6 @@ public class TicketEntity {
         this.id = id;
         this.trip = trip;
         this.user = user;
-        this.ticketNumber = ticketNumber;
         this.seatCode = seatCode;
         this.price = price;
         this.status = status;

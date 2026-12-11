@@ -2,6 +2,7 @@ package com.github.evseevda.domainlogicmodule.registration.repository;
 
 import com.github.evseevda.domainlogicmodule.persistence.JpaQueries;
 import com.github.evseevda.domainlogicmodule.registration.certificate.domain.RegistrationCertificateEntity;
+import com.github.evseevda.domainlogicmodule.registration.certificate.domain.RegistrationCertificateNumberEntity;
 import com.github.evseevda.domainlogicmodule.registration.certificate.domain.RegistrationCertificateStatus;
 import com.github.evseevda.domainlogicmodule.registration.certificate.domain.RegistrationCertificateVersionEntity;
 import com.github.evseevda.domainlogicmodule.registration.certificate.domain.RegistrationCertificateVersionStatus;
@@ -53,11 +54,12 @@ class RegistrationSnapshotRepositoryCustomImpl extends JpaQueries
 
     /** Создаёт активного перевозчика для подключённой организации. */
     @Override
-    public void insertTransporter(UUID id, UUID organization, UUID kind) {
+    public void insertTransporter(UUID id, UUID organization, UUID kind, String name) {
         em.persist(
                 new TransporterEntity(
                         id,
                         getReference(TransporterOrganizationEntity.class, organization),
+                        name,
                         getReference(TransportKindEntity.class, kind),
                         TransporterStatus.REGISTERED,
                         getCurrentUtcDateTime()));
@@ -65,22 +67,23 @@ class RegistrationSnapshotRepositoryCustomImpl extends JpaQueries
 
     /** Блокирует перевозчика для последовательной нумерации версий. */
     @Override
-    public void lockTransporterById(UUID id) {
-        em.find(TransporterEntity.class, id, LockModeType.PESSIMISTIC_WRITE);
+    public TransporterEntity lockTransporterById(UUID id) {
+        return em.find(TransporterEntity.class, id, LockModeType.PESSIMISTIC_WRITE);
     }
 
     /** Обновляет текущее состояние перевозчика. */
     @Override
-    public void updateTransporter(UUID kind, int status, UUID id) {
+    public void updateTransporter(UUID kind, int status, UUID id, String name) {
         getReference(TransporterEntity.class, id)
                 .revise(
+                        name,
                         getReference(TransportKindEntity.class, kind),
                         TransporterStatus.fromId(status));
     }
 
     /** Добавляет новую версию перевозчика. */
     @Override
-    public void insertVersion(UUID id, UUID version, UUID kind, int status) {
+    public void insertVersion(UUID id, UUID version, UUID kind, int status, String name) {
         int next =
                 createTypedQuery(
                                         """
@@ -95,6 +98,7 @@ class RegistrationSnapshotRepositoryCustomImpl extends JpaQueries
                         version,
                         getReference(TransporterEntity.class, id),
                         next,
+                        name,
                         getReference(TransportKindEntity.class, kind),
                         TransporterStatus.fromId(status),
                         getCurrentUtcDateTime()));
@@ -164,6 +168,24 @@ class RegistrationSnapshotRepositoryCustomImpl extends JpaQueries
                         status));
     }
 
+    @Override
+    public boolean reserveCertificateNumber(UUID organization, UUID transporter, String number) {
+        em.find(TransporterOrganizationEntity.class, organization, LockModeType.PESSIMISTIC_WRITE);
+        var existing = em.find(RegistrationCertificateNumberEntity.class, number);
+        if (existing != null) {
+            return existing.getTransporterId().equals(transporter);
+        }
+        em.persist(new RegistrationCertificateNumberEntity(number, transporter));
+        return true;
+    }
+
+    @Override
+    public String getCertificateNumberByTransporterId(UUID transporter) {
+        return createTypedQuery(
+                "select c.certificateNumber from RegistrationCertificateEntity c where c.transporter.id = :id",
+                String.class).setParameter("id", transporter).getSingleResult();
+    }
+
     /** Создаёт постоянную запись РУ. */
     @Override
     public void insertCertificate(UUID certificate, UUID transporter, String number) {
@@ -217,16 +239,20 @@ class RegistrationSnapshotRepositoryCustomImpl extends JpaQueries
     /** Добавляет версию РУ со ссылкой на новый снимок перевозчика. */
     @Override
     public void insertCertificateVersion(
-            UUID id, UUID certificate, UUID version, UUID previous, String description) {
+            UUID id, UUID certificate, UUID version, UUID previous, String description, boolean cancellation, String number) {
         var prior = getReference(RegistrationCertificateVersionEntity.class, previous);
-        int number = prior == null ? 1 : prior.getVersionNumber() + 1;
+        int versionNumber = prior == null ? 1 : prior.getVersionNumber() + 1;
+        var registration = getReference(RegistrationCertificateEntity.class, certificate);
+        registration.changeNumber(number);
         em.persist(
                 new RegistrationCertificateVersionEntity(
                         id,
-                        getReference(RegistrationCertificateEntity.class, certificate),
+                        registration,
                         getReference(TransporterVersionEntity.class, version),
+                        versionNumber,
                         number,
-                        RegistrationCertificateVersionStatus.CURRENT,
+                        cancellation ? RegistrationCertificateVersionStatus.REVOKED
+                                : RegistrationCertificateVersionStatus.CURRENT,
                         prior,
                         description,
                         getCurrentUtcDateTime()));

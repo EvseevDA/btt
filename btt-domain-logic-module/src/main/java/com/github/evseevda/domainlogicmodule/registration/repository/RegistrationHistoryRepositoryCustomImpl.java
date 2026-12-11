@@ -37,6 +37,7 @@ class RegistrationHistoryRepositoryCustomImpl extends JpaQueries
             List<Integer> types,
             UUID transporter,
             Integer type,
+            boolean cancellationsOnly,
             Integer status,
             int limit,
             int offset) {
@@ -64,6 +65,8 @@ class RegistrationHistoryRepositoryCustomImpl extends JpaQueries
                         and m.id.userId = :actor and m.role = REPRESENTATIVE)))
                   and (:transporter is null or r.transporter.id = :transporter)
                   and (:type is null or r.type = :type)
+                  and (:cancellationsOnly = false or r.type in (
+                      CANCELLATION_BY_TRANSPORTER, CANCELLATION_BY_PORTAL_ADMINISTRATION))
                   and (:state is null or r.status = :state)
                 order by r.createdAt desc, r.id
                 """,
@@ -74,6 +77,7 @@ class RegistrationHistoryRepositoryCustomImpl extends JpaQueries
                 .setParameter("transporter", transporter)
                 .setParameter("state", state)
                 .setParameter("type", filterType)
+                .setParameter("cancellationsOnly", cancellationsOnly)
                 .setFirstResult(offset)
                 .setMaxResults(limit)
                 .getResultList()
@@ -161,6 +165,7 @@ class RegistrationHistoryRepositoryCustomImpl extends JpaQueries
                 .map(
                         v ->
                                 new TransporterVersionDto(
+                                        v.getName(),
                                         version,
                                         transporter,
                                         v.getVersionNumber(),
@@ -231,6 +236,7 @@ class RegistrationHistoryRepositoryCustomImpl extends JpaQueries
     private static RegistrationCertificateVersionDto toDto(
             RegistrationCertificateVersionEntity version) {
         return new RegistrationCertificateVersionDto(
+                        version.getCertificateNumber(),
                         version.getId(),
                         version.getCertificate().getId(),
                         version.getVersionNumber(),

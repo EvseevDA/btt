@@ -1,9 +1,13 @@
 package com.github.evseevda.domainlogicmodule.organization.service;
 
+import com.github.evseevda.domainlogic.model.AccountSummary;
+import com.github.evseevda.domainlogic.model.NewAccountCredentials;
 import com.github.evseevda.domainlogicmodule.identity.security.CurrentAccount;
+import com.github.evseevda.domainlogicmodule.identity.service.AccountService;
 import com.github.evseevda.domainlogicmodule.organization.domain.OrganizationMembershipEntity;
 import com.github.evseevda.domainlogicmodule.organization.domain.OrganizationMembershipEntity.Key;
 import com.github.evseevda.domainlogicmodule.organization.domain.OrganizationPermission;
+import com.github.evseevda.domainlogicmodule.organization.domain.OrganizationRole;
 import com.github.evseevda.domainlogicmodule.organization.repository.OrganizationMembershipRepository;
 import java.util.Set;
 import java.util.UUID;
@@ -19,9 +23,26 @@ import org.springframework.web.server.ResponseStatusException;
 public class OrganizationMembershipService {
     private final OrganizationMembershipRepository memberships;
 
-    /** Подключает репозиторий членства организации. */
-    public OrganizationMembershipService(OrganizationMembershipRepository memberships) {
+    private final AccountService accounts;
+
+    /** Подключает хранилища членства и аккаунтов. */
+    public OrganizationMembershipService(OrganizationMembershipRepository memberships, AccountService accounts) {
         this.memberships = memberships;
+        this.accounts = accounts;
+    }
+
+    /** Создаёт аккаунт и членство сотрудника в одной транзакции. */
+    @Transactional
+    public AccountSummary createOrganizationMember(UUID organizationId, NewAccountCredentials credentials) {
+        var actor = new Key(organizationId, CurrentAccount.getUserId());
+        if (memberships.findByIdWithLock(actor)
+                .filter(member -> member.hasPermission(OrganizationPermission.CONFIRM_MEMBERS)).isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Нет права добавлять сотрудников");
+        }
+        var account = accounts.createOrganizationAccount(credentials);
+        memberships.save(new OrganizationMembershipEntity(
+                new Key(organizationId, account.getId()), OrganizationRole.MEMBER));
+        return new AccountSummary(account.getId(), account.getFullName());
     }
 
     /** Устанавливает права сотрудника по решению представителя той же организации. */

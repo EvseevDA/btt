@@ -1,10 +1,9 @@
 import { useCallback, useState } from 'react'
 import { dateTime, listAll, post, query } from '../api'
-import { Badge, Empty, Field, PageTitle, Pager, Resource, Status } from '../ui'
+import { Badge, Empty, Field, FilterPanel, PageTitle, Pager, Resource, SearchPicker, Status } from '../ui'
 import { useAction, useResource } from '../hooks'
 import { values } from '../api'
 import { hasOrganizationPermission, requestTypes, submissionPermission } from '../permissions'
-import { OrganizationPicker } from './Auth'
 
 const statuses = { 0: 'Черновик', 1: 'Подано', 2: 'На рассмотрении', 3: 'Одобрено', 4: 'Отклонено',
   5: 'Отозвано', 6: 'На согласовании', 7: 'На доработке' }
@@ -21,19 +20,20 @@ export function RegistrationQueue({ api, session }) {
   const [status, setStatus] = useState('')
   const [type, setType] = useState('')
   const [offset, setOffset] = useState(0)
-  const load = useCallback(signal => api('/registration-requests' + query({ status, type, offset, limit: size }), { signal }), [api, status, type, offset])
+  const load = useCallback(signal => api('/registration-requests' + query({ status, type: type === 'cancel' ? undefined : type, cancellationsOnly: type === 'cancel' || undefined, offset, limit: size }), { signal }), [api, status, type, offset])
   const requests = useResource(load, { poll: 4000 })
   return <section className="section">
     <h2>Заявления перевозчиков</h2>
-    <div className="filter-row"><Field label="Статус заявления">
+    <FilterPanel><div className="filter-row"><Field label="Статус заявления">
       <select value={status} onChange={event => { setStatus(event.target.value); setOffset(0) }}>
         <option value="">Все</option>{Object.entries(statuses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
       </select>
     </Field>
       <Field label="Вид заявления"><select value={type} onChange={event => { setType(event.target.value); setOffset(0) }}>
-        <option value="">Все</option>{Object.entries(requestTypes).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        <option value="">Все</option><option value="1">{requestTypes[1]}</option><option value="2">{requestTypes[2]}</option>
+        <option value="cancel">Отмена регистрации</option>
       </select></Field>
-    </div>
+    </div></FilterPanel>
     <Resource value={requests}>{data => <>
       {!data.length && <Empty>Заявлений пока нет.</Empty>}
       <div className="results">{data.map(item => <article key={item.id} className="panel org-card">
@@ -48,86 +48,149 @@ export function RegistrationQueue({ api, session }) {
   </section>
 }
 
-function CarrierOptions({ api, kinds, organization }) {
-  const load = useCallback(signal => organization ? listAll(api, '/transporters', { organizationId: organization }, signal) : Promise.resolve([]), [api, organization])
-  const carriers = useResource(load)
-  return <Resource value={carriers}>{data => {
-    const active = data.filter(item => item.status === 1)
-    return <Field label="Действующий перевозчик"><select required name="transporterId" defaultValue="" key={organization}>
-      <option value="" disabled>{active.length ? 'Выберите перевозчика' : 'Действующих перевозчиков нет'}</option>
-      {active.map(item => <option key={item.id} value={item.id}>{kinds.find(kind => kind.id === item.transportKindId)?.name || item.transportKindId}</option>)}
-    </select></Field>
-  }}</Resource>
+function OrganizationLookup({ api, ids, admin, onSelect, required }) {
+  const [text, setText] = useState('')
+  const load = useCallback(signal => admin
+    ? api('/transporter-organizations' + query({ search: text, limit: 30 }), { signal })
+    : ids ? Promise.all(ids.split(',').map(id => api(`/transporter-organizations/${id}`, { signal }))) : Promise.resolve([]),
+  [api, admin, ids, text])
+  const result = useResource(load)
+  return <>
+    <SearchPicker label="Организация" options={(result.data || []).map(org => ({
+      value: org.id, label: `${org.name} · ИНН ${org.inn}`,
+    }))} text={text} onText={setText} onSelect={onSelect} loading={result.loading} required={required} />
+    <Status error={result.error} />
+  </>
+}
+
+function CarrierLookup({ api, kinds, organization, orgIds, allOrganizations, onSelect }) {
+  const [text, setText] = useState('')
+  const load = useCallback(async signal => {
+    const ids = organization ? [organization] : allOrganizations && orgIds ? orgIds.split(',') : []
+    const lists = await Promise.all(ids.map(organizationId => listAll(api, '/transporters', { organizationId }, signal)))
+    return lists.flat().filter(carrier => carrier.status === 1)
+  }, [api, organization, orgIds, allOrganizations])
+  const result = useResource(load)
+  return <>
+    <SearchPicker label="Действующий перевозчик" options={(result.data || []).map(carrier => ({
+      value: carrier.id,
+      label: `${carrier.name} · ${kinds.find(kind => kind.id === carrier.transportKindId)?.name || 'Вид транспорта'}`,
+    }))} text={text} onText={setText} onSelect={onSelect} required loading={result.loading} />
+    <Status error={result.error} />
+  </>
 }
 
 export function CreateRegistration({ api, session, kinds, type }) {
-  const orgs = session.organizations.filter(org => hasOrganizationPermission(org, submissionPermission[type]))
-  const [organization, setOrganization] = useState(orgs.length === 1 && type !== 4 ? orgs[0].id : '')
-  const [licenses, setLicenses] = useState([])
-  const [nextKey, setNextKey] = useState(0)
+  const orgIds = session.organizations.filter(org => hasOrganizationPermission(org, submissionPermission[type]))
+    .map(org => org.id).join(',')
+  const [organization, setOrganization] = useState('')
+  const [carrier, setCarrier] = useState('')
+  const [snapshot, setSnapshot] = useState(null)
   const action = useAction()
-  const needsSnapshot = type === 1 || type === 2
+  const admin = type === 4
+  const amendment = type === 2
+  const hasPermission = admin ? session.permissions.includes('transporter.admin-cancellation.submit') : Boolean(orgIds)
 
-  async function submit(event) {
-    const form = values(event)
-    const transporterData = needsSnapshot ? {
-      transportKindId: form.transportKindId,
-      licenses: licenses.map(key => ({
-        licenseNumber: form[`number-${key}`].trim(),
-        issuedAt: form[`issued-${key}`],
-        expiresAt: form[`expires-${key}`],
-        issuingAuthority: form[`authority-${key}`].trim(),
-      })),
-    } : undefined
+  async function loadSnapshot(event) {
+    event.preventDefault()
     const result = await action.run(async () => {
-      if (!organization || (type !== 1 && !form.transporterId)) throw new Error('Выберите организацию и перевозчика для заявления.')
-      if (transporterData?.licenses.some(item => item.expiresAt < item.issuedAt)) {
-        throw new Error('Срок окончания лицензии должен быть не раньше даты выдачи.')
-      }
-      return post(api, '/registration-requests', { type,
-        ...(type === 1 ? { organizationId: organization } : { transporterId: form.transporterId }),
-        ...(transporterData && { transporterData }),
-      })
+      const cert = await api(`/transporters/${carrier}/registration-certificate`)
+      const version = await api(`/registration-certificates/${cert.id}/versions/${cert.currentVersionId}`)
+      return api(`/transporters/${carrier}/versions/${version.transporterVersionId}`)
     })
+    if (result) setSnapshot(result)
+  }
+
+  async function save(transporterData) {
+    const result = await action.run(() => post(api, '/registration-requests', {
+      type,
+      ...(type === 1 ? { organizationId: organization } : { transporterId: carrier }),
+      ...(transporterData && { transporterData }),
+    }))
     if (result) location.hash = `#/registration-requests/${result.id}`
   }
 
-  if (!requestTypes[type] || (type === 4 && !session.permissions.includes('transporter.admin-cancellation.submit'))
-      || (type !== 4 && !orgs.length)) {
-    return <Empty>У вашего аккаунта нет полномочий для этого заявления.</Empty>
-  }
+  if (!requestTypes[type] || !hasPermission) return <Empty>У вашего аккаунта нет полномочий для этого заявления.</Empty>
+  const picker = <OrganizationLookup api={api} ids={orgIds} admin={admin} required
+    onSelect={value => { setOrganization(value); setCarrier('') }} />
+  const carrierPicker = <CarrierLookup key={organization} api={api} kinds={kinds} organization={organization}
+    orgIds={orgIds} allOrganizations={amendment} onSelect={setCarrier} />
 
   return <>
-    <a className="back" href={type === 4 ? '#/admin' : '#/carrier'}>← К кабинету</a>
-    <PageTitle title={requestTypes[type]}>Сначала сохраните черновик, затем подайте заявление из его карточки.</PageTitle>
-    <form className="panel stack" onSubmit={submit}>
-      {type === 4 ? <OrganizationPicker api={api} endpoint="/transporter-organizations" onSelect={setOrganization} /> :
-        <Field label="Организация"><select value={organization} required onChange={event => setOrganization(event.target.value)}>
-          <option value="" disabled>Выберите организацию</option>
-          {orgs.map(org => <option key={org.id} value={org.id}>{org.name}</option>)}
-        </select></Field>}
-      {type !== 1 && <CarrierOptions api={api} kinds={kinds} organization={organization} />}
-      {needsSnapshot && <>
-        <Field label="Вид транспорта после регистрации"><select required name="transportKindId" defaultValue="">
-          <option value="" disabled>Выберите вид транспорта</option>
-          {kinds.map(kind => <option value={kind.id} key={kind.id}>{kind.name}</option>)}
-        </select></Field>
-        <div className="split"><h2>Лицензии</h2><button type="button" className="secondary" disabled={licenses.length >= 100}
-          onClick={() => { setLicenses(items => [...items, nextKey]); setNextKey(key => key + 1) }}>Добавить лицензию</button></div>
-        {type === 2 && <p className="muted">Укажите полный список лицензий после изменения, включая действующие лицензии без изменений.</p>}
-        {licenses.map((key, index) => <fieldset key={key} className="stack">
-          <legend>Лицензия {index + 1}</legend>
-          <Field label="Номер лицензии"><input name={`number-${key}`} required maxLength={100} /></Field>
-          <Field label="Дата выдачи"><input name={`issued-${key}`} type="date" required /></Field>
-          <Field label="Действует до"><input name={`expires-${key}`} type="date" required /></Field>
-          <Field label="Выдавший орган"><input name={`authority-${key}`} required maxLength={255} /></Field>
-          <button type="button" className="secondary" onClick={() => setLicenses(items => items.filter(item => item !== key))}>Убрать лицензию {index + 1}</button>
-        </fieldset>)}
-      </>}
+    <a className="back" href={admin ? '#/admin' : '#/carrier'}>← К кабинету</a>
+    <PageTitle title={requestTypes[type]} />
+    {type === 1 && <SnapshotForm kinds={kinds} save={save} action={action}>{picker}</SnapshotForm>}
+    {amendment && (snapshot
+      ? <SnapshotForm kinds={kinds} save={save} action={action} initial={snapshot} onBack={() => {
+        setCarrier('')
+        setSnapshot(null)
+      }} />
+      : <form className="panel stack" onSubmit={loadSnapshot}>
+        {carrierPicker}
+        <Status error={action.error} />
+        <button disabled={action.busy}>Перейти к изменениям</button>
+      </form>)}
+    {(type === 3 || type === 4) && <form className="panel stack" onSubmit={event => {
+      event.preventDefault()
+      save()
+    }}>
+      {picker}
+      {organization && carrierPicker}
       <Status error={action.error} />
-      <button disabled={action.busy}>Сохранить черновик</button>
-    </form>
+      <button disabled={action.busy || !organization}>Сохранить черновик</button>
+    </form>}
   </>
+}
+
+function SnapshotForm({ kinds, save, action, initial, onBack, children }) {
+  const [licenses, setLicenses] = useState(() => (initial?.licenses || []).map((license, index) => ({ ...license, key: index })))
+  const [nextKey, setNextKey] = useState(licenses.length)
+  const [error, setError] = useState('')
+  return <form className="panel stack" onSubmit={event => {
+    const form = values(event)
+    const inputs = licenses.map(({ key }) => ({
+      licenseNumber: form[`number-${key}`].trim(),
+      issuedAt: form[`issued-${key}`],
+      expiresAt: form[`expires-${key}`],
+      issuingAuthority: form[`authority-${key}`].trim(),
+    }))
+    if (inputs.some(item => item.expiresAt < item.issuedAt)) {
+      setError('Срок окончания лицензии должен быть не раньше даты выдачи.')
+      return
+    }
+    if (new Set(inputs.map(item => item.licenseNumber)).size !== inputs.length) {
+      setError('Номера лицензий должны различаться.')
+      return
+    }
+    setError('')
+    save({ name: form.name.trim(), transportKindId: form.transportKindId, licenses: inputs })
+  }}>
+    {children}
+    <Field label="Название перевозчика"><input name="name" required maxLength={255} defaultValue={initial?.name}
+      pattern=".*\S.*" title="Введите название перевозчика." /></Field>
+    <Field label="Вид транспорта"><select required name="transportKindId" defaultValue={initial?.transportKindId || ''}>
+      <option value="" disabled>Выберите вид транспорта</option>
+      {kinds.map(kind => <option value={kind.id} key={kind.id}>{kind.name}</option>)}
+    </select></Field>
+    <div className="split"><h2>Лицензии</h2><button type="button" className="secondary" disabled={licenses.length >= 100}
+      onClick={() => { setLicenses(items => [...items, { key: nextKey }]); setNextKey(nextKey + 1) }}>Добавить лицензию</button></div>
+    {licenses.map((license, index) => <fieldset key={license.key} className="stack">
+      <legend>Лицензия {index + 1}</legend>
+      <Field label="Номер лицензии"><input name={`number-${license.key}`} required maxLength={100}
+        defaultValue={license.licenseNumber} pattern=".*\S.*" title="Введите номер лицензии." /></Field>
+      <Field label="Дата выдачи"><input name={`issued-${license.key}`} type="date" required defaultValue={license.issuedAt} /></Field>
+      <Field label="Действует до"><input name={`expires-${license.key}`} type="date" required defaultValue={license.expiresAt} /></Field>
+      <Field label="Выдавший орган"><input name={`authority-${license.key}`} required maxLength={255}
+        defaultValue={license.issuingAuthority} pattern=".*\S.*" title="Введите название органа, выдавшего лицензию." /></Field>
+      <button type="button" className="secondary" onClick={() =>
+        setLicenses(items => items.filter(item => item.key !== license.key))}>Убрать лицензию</button>
+    </fieldset>)}
+    <Status error={error || action.error} />
+    <div className="actions">
+      {onBack && <button type="button" className="secondary" disabled={action.busy} onClick={onBack}>Назад к перевозчикам</button>}
+      <button disabled={action.busy}>Сохранить черновик</button>
+    </div>
+  </form>
 }
 
 export function RegistrationDetails({ api, id, session, kinds }) {
@@ -255,7 +318,7 @@ function ReviewDecision({ busy, revision, submit }) {
 }
 
 export function Snapshot({ data, kinds }) {
-  return <div><p>Вид транспорта: <strong>{kinds.find(kind => kind.id === data.transportKindId)?.name || '—'}</strong></p>
+  return <div>{data.name && <p>Перевозчик: <strong>{data.name}</strong></p>}<p>Вид транспорта: <strong>{kinds.find(kind => kind.id === data.transportKindId)?.name || '—'}</strong></p>
     <h3>Лицензии</h3>
     {!data.licenses?.length ? <p className="muted">Лицензий нет.</p> : <ul className="license-list">{data.licenses.map(license =>
       <li key={license.id || license.licenseNumber}><strong>{license.licenseNumber}</strong> · {license.issuingAuthority}
@@ -294,6 +357,7 @@ function CertificateVersion({ api, carrier, version, kinds }) {
   const snapshot = useResource(load)
   return version && <>
     <div><Badge tone={version.status === 1 ? 'green' : ''}>{versionLabels[version.status] || 'Версия'}</Badge>
+      <p>№ {version.certificateNumber}</p>
       {version.changeDescription && <p>{version.changeDescription}</p>}</div>
     <Resource value={snapshot}>{data => <Snapshot data={data} kinds={kinds} />}</Resource>
   </>

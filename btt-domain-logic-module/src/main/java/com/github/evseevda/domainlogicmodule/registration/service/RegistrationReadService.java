@@ -62,7 +62,7 @@ public class RegistrationReadService {
 
     /** Читает страницу доступных заявлений с фильтрами по перевозчику и состоянию. */
     public List<TransporterRequestDto> findAllRegistrationRequests(
-            UUID transporter, Integer type, Integer status, int offset, int limit) {
+            UUID transporter, Integer type, boolean cancellationsOnly, Integer status, int offset, int limit) {
         var reviewerTypes =
                 Arrays.stream(TransporterRequestType.values())
                         .mapToInt(TransporterRequestType::getId)
@@ -75,6 +75,7 @@ public class RegistrationReadService {
                         reviewerTypes,
                         transporter,
                         type,
+                        cancellationsOnly,
                         status,
                         limit,
                         offset)

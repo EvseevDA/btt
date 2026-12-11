@@ -24,7 +24,7 @@ export function Carrier({ api, kinds, session }) {
       items={[['carriers', 'Перевозчики'], ['requests', 'Заявления']]} />
     {tab === 'requests' ? <>
     {availableTypes.length > 0 && <div className="actions">
-      {availableTypes.map(type => <a key={type} className="button" href={`#/registration/new/${type}`}>{requestTypes[type]}</a>)}
+      {availableTypes.map(type => <a key={type} className="button request-action" href={`#/registration/new/${type}`}>{requestTypes[type]}</a>)}
     </div>}
     <RegistrationQueue api={api} session={session} />
     </> : <section className="section">
@@ -153,7 +153,7 @@ export function Admin({ api, session }) {
     {tab === 'organizations' && <OrganizationQueue api={api} session={session} admin />}
     {tab === 'requests' && <>
       {permissions.includes('transporter.admin-cancellation.submit') &&
-        <a className="button" href="#/registration/new/4">Подать заявление на отмену регистрации</a>}
+        <a className="button request-action" href="#/registration/new/4">Подать заявление на отмену регистрации</a>}
       <RegistrationQueue api={api} session={session} admin />
     </>}
   </>

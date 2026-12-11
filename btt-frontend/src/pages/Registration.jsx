@@ -259,7 +259,8 @@ function RegistrationContent({ api, item, session, kinds, queued, action, operat
       </div>}</Resource>}
       {pending && <Status notice="Действие принято. Статус обновится после обработки." />}
       {!pending && <div className="actions">
-        {own && item.status === 0 && <button disabled={action.busy} onClick={() => operate('/submit', undefined, false)}>Подать заявление</button>}
+        {own && item.status === 0 && <button className="request-action" disabled={action.busy}
+          onClick={() => operate('/submit', undefined, false)}>Подать заявление</button>}
         {own && [1, 2, 6, 7].includes(item.status) && <button className="secondary" disabled={action.busy} onClick={() => {
           if (window.confirm('Отозвать заявление?')) operate('/withdraw')
         }}>Отозвать заявление</button>}

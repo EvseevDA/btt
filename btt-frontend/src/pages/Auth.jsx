@@ -90,7 +90,9 @@ export function Signup({ publicApi, login, signedIn, representative }) {
       <Status error={action.error} />
       <div className="actions">
         {organizationStep && <button className="secondary" type="button" disabled={action.busy} onClick={() => setOrganizationStep(false)}>Назад</button>}
-        <button disabled={action.busy}>{representative ? (organizationStep ? 'Подать заявку' : 'Далее') : 'Создать аккаунт'}</button>
+        <button className={organizationStep ? 'request-action' : undefined} disabled={action.busy}>
+          {representative ? (organizationStep ? 'Подать заявку' : 'Далее') : 'Создать аккаунт'}
+        </button>
       </div>
     </form>
     <p>Сотрудники входят по данным, полученным от организации. <a href="#/login">Войти</a></p>

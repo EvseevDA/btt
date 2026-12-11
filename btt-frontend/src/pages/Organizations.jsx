@@ -21,7 +21,7 @@ export function Organizations({ api, session }) {
       items={[['organizations', 'Мои организации'], ['requests', 'Заявки']]} />
     {tab === 'requests' ? <OrganizationQueue api={api} session={session} /> : <>
       {!session.organizations.length && <div className="actions">
-        <button aria-expanded={form} onClick={() => setForm(!form)}>Подключить организацию</button>
+        <button className="request-action" aria-expanded={form} onClick={() => setForm(!form)}>Подключить организацию</button>
       </div>}
       {form && <section className="panel section">
         <h2>Подключение организации</h2>
@@ -32,7 +32,7 @@ export function Organizations({ api, session }) {
         }}>
           <OrganizationFields />
           <Status error={action.error} />
-          <button disabled={action.busy}>Подать заявку</button>
+          <button className="request-action" disabled={action.busy}>Подать заявку</button>
         </form>
       </section>}
     <section className="section"><h2>Мои организации</h2>

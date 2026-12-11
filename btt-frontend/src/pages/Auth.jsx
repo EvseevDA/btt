@@ -5,11 +5,15 @@ import { useAction } from '../hooks'
 
 export function OrganizationFields() {
   return <div className="fields">
-    <Field label="Наименование организации"><input name="name" required maxLength={255} /></Field>
+    <Field label="Наименование организации"><input name="name" required maxLength={255}
+      pattern=".*\S.*" title="Введите наименование организации." /></Field>
     <Field label="ИНН"><input name="inn" required pattern="[0-9]{10}" title="ИНН должен состоять из 10 цифр." inputMode="numeric" maxLength={10} /></Field>
     <Field label="ОГРН"><input name="ogrn" required pattern="[0-9]{13}" title="ОГРН должен состоять из 13 цифр." inputMode="numeric" maxLength={13} /></Field>
-    <Field label="Юридический адрес"><input name="legalAddress" required maxLength={2048} /></Field>
-    <Field label="Подтверждение полномочий"><textarea name="authorityEvidence" required maxLength={4096} /></Field>
+    <Field label="Юридический адрес"><input name="legalAddress" required maxLength={2048}
+      pattern=".*\S.*" title="Введите юридический адрес." /></Field>
+    <Field label="Подтверждение полномочий" validate={value => value.trim() ? '' : 'Опишите, чем подтверждены полномочия.'}>
+      <textarea name="authorityEvidence" required maxLength={4096} />
+    </Field>
   </div>
 }
 
@@ -35,12 +39,15 @@ export function AccountFields({ initial = {} }) {
     <Field label="Имя и фамилия"><input name="fullName" required pattern=".*\S.*" title="Введите имя и фамилию." defaultValue={initial.fullName} autoComplete="name" maxLength={255} /></Field>
     <Field label="Электронная почта"><input name="email" type="email" required defaultValue={initial.email} autoComplete="email" maxLength={255} /></Field>
     <Field label="Логин"><input name="username" required pattern=".*\S.*" title="Введите логин." defaultValue={initial.username} autoComplete="username" maxLength={100} /></Field>
-    <Field label="Пароль"><input name="password" type="password" required minLength={12} maxLength={64}
-      defaultValue={initial.password} autoComplete="new-password" onInput={event => {
-        const input = event.currentTarget
-        input.setCustomValidity(new TextEncoder().encode(input.value).length > 72
-          ? 'Пароль слишком длинный. Сократите его или используйте символы латиницы.' : '')
-      }} /></Field>
+    <Field label="Пароль" validate={value => new TextEncoder().encode(value).length > 72
+      ? 'Пароль слишком длинный. Сократите его или используйте символы латиницы.' : ''}>
+      <input name="password" type="password" required minLength={12} maxLength={64}
+        defaultValue={initial.password} autoComplete="new-password" onInput={event => {
+          const input = event.currentTarget
+          input.setCustomValidity(new TextEncoder().encode(input.value).length > 72
+            ? 'Пароль слишком длинный. Сократите его или используйте символы латиницы.' : '')
+        }} />
+    </Field>
   </div>
 }
 

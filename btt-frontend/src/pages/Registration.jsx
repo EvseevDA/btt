@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react'
 import { dateTime, listAll, post, query } from '../api'
 import { Badge, Empty, Field, FilterPanel, PageTitle, Pager, Resource, SearchPicker, SelectField, Status } from '../ui'
 import { useAction, useResource } from '../hooks'
-import { values } from '../api'
+import { uniqueFieldValue, values } from '../api'
 import { hasOrganizationPermission, requestTypes, submissionPermission } from '../permissions'
 
 const statuses = { 0: 'Черновик', 1: 'Подано', 2: 'На рассмотрении', 3: 'Одобрено', 4: 'Отклонено',
@@ -185,8 +185,11 @@ function SnapshotForm({ kinds, save, action, initial, onBack, children }) {
       onClick={() => { setLicenses(items => [...items, { key: nextKey }]); setNextKey(nextKey + 1) }}>Добавить лицензию</button></div>
     {licenses.map((license, index) => <fieldset key={license.key} className="stack">
       <legend>Лицензия {index + 1}</legend>
-      <Field label="Номер лицензии"><input name={`number-${license.key}`} required maxLength={100}
-        defaultValue={license.licenseNumber} pattern=".*\S.*" title="Введите номер лицензии." /></Field>
+      <Field label="Номер лицензии" validate={(_, input) =>
+        uniqueFieldValue(input, 'number-') ? '' : 'Номер лицензии уже указан.'}>
+        <input name={`number-${license.key}`} required maxLength={100}
+          defaultValue={license.licenseNumber} pattern=".*\S.*" title="Введите номер лицензии." />
+      </Field>
       <Field label="Дата выдачи"><input name={`issued-${license.key}`} type="date" required defaultValue={license.issuedAt} /></Field>
       <Field label="Действует до" validate={(value, input) => {
         const issuedAt = input.form.elements.namedItem(`issued-${license.key}`).value
@@ -315,7 +318,9 @@ function ReviewDecision({ busy, revision, submit }) {
       <button disabled={busy} onClick={() => submit('/approve', { revision })}>Согласовать решение</button>
       <button className="secondary" disabled={busy} onClick={() => setReturning(true)}>Вернуть на доработку</button>
     </div> : <form className="stack" onSubmit={event => submit('/return', { revision, reason: values(event).reason.trim() })}>
-      <Field label="Причина возврата"><textarea name="reason" required maxLength={2048} /></Field>
+      <Field label="Причина возврата" validate={value => value.trim() ? '' : 'Укажите причину возврата.'}>
+        <textarea name="reason" required maxLength={2048} />
+      </Field>
       <div className="actions">
         <button disabled={busy}>Отправить на доработку</button>
         <button type="button" className="secondary" onClick={() => setReturning(false)}>Отмена</button>

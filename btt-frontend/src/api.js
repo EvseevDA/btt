@@ -86,3 +86,10 @@ export function values(event) {
   event.preventDefault()
   return Object.fromEntries(new FormData(event.currentTarget))
 }
+
+export function uniqueFieldValue(input, namePrefix) {
+  const value = input.value.trim()
+  if (!value) return true
+  return !Array.from(input.form.elements).some(field =>
+    field !== input && field.name.startsWith(namePrefix) && field.value.trim() === value)
+}

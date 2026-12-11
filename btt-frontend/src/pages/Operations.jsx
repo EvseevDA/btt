@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react'
 import { isoLocal, listAll, post } from '../api'
 import { Badge, Empty, Field, PageTitle, Resource, SearchPicker, Status, Tabs } from '../ui'
 import { useAction, useResource } from '../hooks'
-import { values } from '../api'
+import { uniqueFieldValue, values } from '../api'
 import { AccountFields } from './Auth'
 import { OrganizationQueue } from './Organizations'
 import { RegistrationQueue } from './Registration'
@@ -113,8 +113,10 @@ function ScheduleForm({ api, points, carrier }) {
     <p className="muted">Дата и время указываются в часовом поясе устройства.</p>
     <fieldset className="stack"><legend>Места и цены</legend>
       {rows.map((row, index) => <div className="seat-row" key={row}>
-        <Field label={`Код места ${index + 1}`}><input name={`seat-${row}`} required maxLength={20}
-          pattern=".*\S.*" title="Введите код места." /></Field>
+        <Field label={`Код места ${index + 1}`} validate={(_, input) =>
+          uniqueFieldValue(input, 'seat-') ? '' : 'Код места уже указан.'}>
+          <input name={`seat-${row}`} required maxLength={20} pattern=".*\S.*" title="Введите код места." />
+        </Field>
         <Field label="Цена за место, ₽"><input name={`price-${row}`} type="number" min="0" max="9999999999.99" step="0.01" required /></Field>
         <button type="button" className="secondary" disabled={rows.length === 1}
           onClick={() => setRows(current => current.filter(key => key !== row))}>Убрать</button>
@@ -165,6 +167,7 @@ const inheritedRoles = {
 function StaffForm({ api }) {
   const action = useAction()
   const [selected, setSelected] = useState([])
+  const [rolesTouched, setRolesTouched] = useState(false)
   function toggle(role, checked) {
     setSelected(current => checked
       ? [...current.filter(item => !inheritedRoles[role]?.includes(item)), role]
@@ -183,17 +186,23 @@ function StaffForm({ api }) {
           email: data.get('email'), password: data.get('password'), roleNames })
         form.reset()
         setSelected([])
+        setRolesTouched(false)
         return account
       }, 'Аккаунт сотрудника создан.')
     }}>
       <AccountFields />
-      <fieldset className="stack"><legend>Роли</legend>
+      <fieldset className="stack" onBlur={event => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setRolesTouched(true)
+      }}><legend>Роли</legend>
         {Object.entries(roles).map(([key, label]) => {
           const inherited = selected.some(role => inheritedRoles[role]?.includes(key))
           return <label key={key} className="check"><input type="checkbox" name="roleNames" value={key}
             checked={inherited || selected.includes(key)} disabled={inherited}
             onChange={event => toggle(key, event.target.checked)} /> {label}{inherited && ' · входит в выбранную роль'}</label>
         })}
+        {rolesTouched && !selected.length && <span className="field-error" role="alert">
+          Выберите хотя бы одну роль сотрудника.
+        </span>}
       </fieldset>
       <Status error={action.error} notice={action.notice} />
       <button disabled={action.busy}>Создать аккаунт сотрудника</button>

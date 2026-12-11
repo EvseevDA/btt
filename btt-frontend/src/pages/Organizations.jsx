@@ -143,7 +143,8 @@ function ReviewOrganization({ action, submit }) {
   }}>
     <SelectField label="Результат проверки" value={result} onChange={setResult} required
       options={[{ value: 'true', label: 'Одобрить' }, { value: 'false', label: 'Отклонить' }]} />
-    <Field label={approved ? 'Комментарий' : 'Причина отказа'}>
+    <Field label={approved ? 'Комментарий' : 'Причина отказа'}
+      validate={value => !approved && !value.trim() ? 'Укажите причину отказа.' : ''}>
       <textarea name="comment" maxLength={2048} required={!approved} />
     </Field>
     <Status error={action.error} />

@@ -1,0 +1,4 @@
+.btt-demo*.json
+.btt-demo*.json.lock
+.btt-demo*.md
+__pycache__/

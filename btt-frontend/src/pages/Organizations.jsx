@@ -32,7 +32,7 @@ export function Organizations({ api, session }) {
         }}>
           <OrganizationFields />
           <Status error={action.error} />
-          <button className="request-action" disabled={action.busy}>Подать заявку</button>
+          <button disabled={action.busy}>Подать заявку</button>
         </form>
       </section>}
     <section className="section"><h2>Мои организации</h2>

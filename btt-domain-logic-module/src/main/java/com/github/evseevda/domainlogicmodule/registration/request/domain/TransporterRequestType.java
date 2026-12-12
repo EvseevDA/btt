@@ -1,5 +1,7 @@
 package com.github.evseevda.domainlogicmodule.registration.request.domain;
 
+import java.util.Locale;
+
 /** Виды процессов регистрации перевозчика и их коды. */
 public enum TransporterRequestType {
     INITIAL_REGISTRATION(1, "РЕГ"),
@@ -18,7 +20,7 @@ public enum TransporterRequestType {
 
     /** Формирует номер по реквизитам заявления на момент создания. */
     public String formatNumber(String inn, String carrierName) {
-        String name = carrierName.strip().replaceAll("(?U)\\s+", "_");
+        String name = carrierName.strip().replaceAll("(?U)\\s+", "_").toUpperCase(Locale.ROOT);
         return "РФ." + serviceCode + "." + inn + "." + name;
     }
 

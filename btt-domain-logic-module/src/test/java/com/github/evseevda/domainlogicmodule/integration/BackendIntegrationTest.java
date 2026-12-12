@@ -103,7 +103,7 @@ class BackendIntegrationTest {
     void organizationAndCarrierWorkflowsEnforcePermissionsAndApplyARevisedDecisionOnlyOnce()
             throws Exception {
         assertEquals(
-                List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"),
+                List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"),
                 db.sql(
                                 """
                 SELECT version FROM flyway_schema_history WHERE success AND version IS NOT NULL ORDER BY installed_rank
@@ -196,7 +196,7 @@ class BackendIntegrationTest {
                                         "transporterData",
                                         Map.of("transportKindId", kind, "name", "Test Carrier", "licenses", List.of()))));
         UUID requestId = id(request, "id");
-        assertEquals("РФ.РЕГ.52" + digits + ".Test_Carrier", request.path("requestNumber").asText());
+        assertEquals("РФ.РЕГ.52" + digits + ".TEST_CARRIER", request.path("requestNumber").asText());
         assertEquals("Integration Carrier", request.path("organizationName").asText());
         String path = "/registration-requests/" + requestId;
         expect(200, post(path + "/submit", applicant.token(), null));
@@ -210,6 +210,7 @@ class BackendIntegrationTest {
         expect(403, post(path + "/withdraw", teammate.token(), null));
 
         var initial = expect(201, post(path + "/decision", admin.token(), Map.of("type", 1)));
+        assertEquals(request.path("requestNumber").asText(), initial.path("decisionNumber").asText());
         int revision = initial.path("revision").asInt();
         registrations.handleJob("blm_save_registration_decision", command(requestId));
         expect(

@@ -133,13 +133,13 @@ export function TripSearch({ api, kinds }) {
     <section className="section" aria-label="Результаты поиска">
       <Resource value={trips}>{({ rows, labels }) => <>
         {!rows.length && <Empty>Рейсы не найдены. Попробуйте изменить условия поиска.</Empty>}
-        <div className="results">{rows.map(trip => <article className="panel trip-card" key={trip.id}>
-          <div><p className="muted metadata trip-meta"><TransportIcon kind={labels[trip.id].kind} /> {labels[trip.id].carrier}</p>
-            <h3>{labels[trip.id].route}</h3>
-            <p className="trip-time">{dateTime(trip.departureAt)} → {dateTime(trip.arrivalAt)}</p></div>
-          <div className="trip-card-action trip-fare"><strong>от {money(trip.basePrice)}</strong>
-            <span className="muted">Свободных мест: {trip.availableSeats ?? 0}</span>
-            <a className="button secondary" href={`#/trips/${trip.id}`}>Выбрать рейс</a></div>
+        <div className="results">{rows.map(trip => <article className="panel trip-result" key={trip.id}>
+          <p className="muted metadata trip-meta"><TransportIcon kind={labels[trip.id].kind} /> {labels[trip.id].carrier}</p>
+          <h3 className="trip-result-route">{labels[trip.id].route}</h3>
+          <p className="trip-time">{dateTime(trip.departureAt)} → {dateTime(trip.arrivalAt)}</p>
+          <strong className="trip-result-price">от {money(trip.basePrice)}</strong>
+          <p className="muted trip-result-seats">Свободных мест: {trip.availableSeats ?? 0}</p>
+          <a className="button secondary trip-result-link" href={`#/trips/${trip.id}`}>Выбрать рейс</a>
         </article>)}</div>
         <Pager count={rows.length} offset={offset} size={pageSize} onChange={setOffset} />
       </>}</Resource>
@@ -147,17 +147,24 @@ export function TripSearch({ api, kinds }) {
   </>
 }
 
+const trainIcon = 'M6 17l-2 3m14-3 2 3M5 10h14M8 14h.01M16 14h.01M5 6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z'
+const shipIcon = 'M3 19c2 2 4 2 6 0 2 2 4 2 6 0 2 2 4 2 6 0M5 16l-2-4 9-4 9 4-2 4M7 10V5h10v5m-5-5V3m0 5v8'
+const busIcon = 'M5 17v2m14-2v2M4 10h16M8 14h.01M16 14h.01M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z'
 const transportIcons = {
-  'Автобус': '🚌',
-  'Поезд': '🚆',
-  'Скоростной поезд': '🚄',
-  'Самолёт': '✈️',
-  'Водный транспорт': '🚢',
-  'Паром': '⛴️',
+  'Автобус': busIcon,
+  'Поезд': trainIcon,
+  'Скоростной поезд': trainIcon,
+  'Самолёт': 'M21 16v-2l-8-5V4a1 1 0 0 0-2 0v5l-8 5v2l8-2v4l-2 2v1l3-1 3 1v-1l-2-2v-4z',
+  'Водный транспорт': shipIcon,
+  'Паром': shipIcon,
 }
 
 function TransportIcon({ kind }) {
-  return <span className="transport-icon" role="img" aria-label={kind} title={kind}>{transportIcons[kind] || '🚍'}</span>
+  return <svg className="transport-icon" viewBox="0 0 24 24" role="img" aria-label={kind}>
+    <title>{kind}</title>
+    <path d={transportIcons[kind] || busIcon} fill="none" stroke="currentColor"
+      strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
 }
 
 export function TripDetails({ api, id, signedIn, canBook }) {
@@ -266,12 +273,15 @@ function TicketCard({ ticket, trip, label, api, reload }) {
     <div><h3>{label.route}</h3>
       <p>{dateTime(trip.departureAt)} · Место {ticket.seatCode || '—'} · {money(ticket.price)}</p>
       <Status error={action.error} />
-      {confirm && <div className="actions"><span>Отменить билет?</span>
-        <button className="danger" disabled={action.busy} onClick={async () => {
-          const result = await action.run(() => post(api, `/tickets/${ticket.id}/cancel`))
-          if (result) reload()
-        }}>Подтвердить отмену</button>
-        <button className="secondary" disabled={action.busy} onClick={() => setConfirm(false)}>Оставить билет</button>
+      {confirm && <div className="ticket-confirm">
+        <p>Отменить билет?</p>
+        <div className="actions">
+          <button className="danger" disabled={action.busy} onClick={async () => {
+            const result = await action.run(() => post(api, `/tickets/${ticket.id}/cancel`))
+            if (result) reload()
+          }}>Подтвердить отмену</button>
+          <button className="secondary" disabled={action.busy} onClick={() => setConfirm(false)}>Оставить билет</button>
+        </div>
       </div>}
     </div>
     <div className="trip-card-action"><Badge tone={ticket.status === 1 ? 'green' : ''}>

@@ -251,7 +251,8 @@ function RegistrationContent({ api, item, session, kinds, queued, action, operat
         {item.executorId === session.account.id && <span className="muted">Вы исполнитель</span>}</div>
       {item.proposedData && <Snapshot data={item.proposedData} kinds={kinds} />}
       {item.transporterId && <a href={`#/certificates/${item.transporterId}`}>Удостоверение и история перевозчика</a>}
-      {canShowDecision && <Resource value={decisionResource}>{current => <div><h2>Решение · редакция {current.revision}</h2>
+      {canShowDecision && <Resource value={decisionResource}>{current => <div><h2 className="registration-number">Решение № {current.decisionNumber}</h2>
+        <p className="muted">Редакция {current.revision}</p>
         <p>{current.type === 1 ? 'Одобрить' : 'Отказать'}</p>
         {current.comment && <p>Комментарий: {current.comment}</p>}
         {current.changeDescription && <p>Изменения: {current.changeDescription}</p>}
@@ -344,20 +345,31 @@ export function CertificateDirectory({ api, kinds }) {
   const [kind, setKind] = useState('')
   const [status, setStatus] = useState('')
   const [offset, setOffset] = useState(0)
+  const [resetKey, setResetKey] = useState(0)
   const load = useCallback(signal => api('/registration-certificates' + query({
     search, transportKindId: kind, status, offset, limit: size,
   }), { signal }), [api, search, kind, status, offset])
   const certificates = useResource(load)
   return <>
     <PageTitle title="Регистрационные удостоверения" />
-    <FilterPanel><div className="filter-row">
-      <Field label="Номер РУ, перевозчик, организация или ИНН"><input maxLength={255} value={search}
-        onChange={event => { setSearch(event.target.value); setOffset(0) }} /></Field>
-      <SelectField label="Вид транспорта" placeholder="Все" value={kind} options={kindOptions(kinds)}
-        onChange={value => { setKind(value); setOffset(0) }} />
-      <SelectField label="Статус удостоверения" placeholder="Все" value={status}
-        options={statusOptions({ 1: 'Действует', 2: 'Аннулировано' })}
-        onChange={value => { setStatus(value); setOffset(0) }} />
+    <FilterPanel><div className="panel certificate-filters" role="group" aria-label="Фильтры удостоверений">
+      <div className="certificate-filter-fields" key={resetKey}>
+        <Field label="Поиск удостоверения"><input maxLength={255} value={search}
+          placeholder="Номер РУ, перевозчик, организация или ИНН"
+          onChange={event => { setSearch(event.target.value); setOffset(0) }} /></Field>
+        <SelectField label="Вид транспорта" placeholder="Все" value={kind} options={kindOptions(kinds)}
+          onChange={value => { setKind(value); setOffset(0) }} />
+        <SelectField label="Статус удостоверения" placeholder="Все" value={status}
+          options={statusOptions({ 1: 'Действует', 2: 'Аннулировано' })}
+          onChange={value => { setStatus(value); setOffset(0) }} />
+      </div>
+      <button className="secondary" type="button" onClick={() => {
+        setSearch('')
+        setKind('')
+        setStatus('')
+        setOffset(0)
+        setResetKey(key => key + 1)
+      }}>Сбросить фильтры</button>
     </div></FilterPanel>
     <Resource value={certificates}>{items => <>
       {!items.length && <Empty>Удостоверения не найдены.</Empty>}

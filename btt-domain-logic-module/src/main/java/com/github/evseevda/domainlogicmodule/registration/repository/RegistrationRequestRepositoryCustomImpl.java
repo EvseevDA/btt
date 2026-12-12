@@ -201,6 +201,7 @@ class RegistrationRequestRepositoryCustomImpl extends JpaQueries
                                                 d.getDecidedBy().getId(),
                                                 DecisionDto.TypeEnum.fromValue(d.getType().getId()),
                                                 d.getStatus().getId())
+                                        .decisionNumber(d.getRequest().getRequestNumber())
                                         .revision(d.getRevision())
                                         .approvedById(
                                                 d.getApprovedBy() == null

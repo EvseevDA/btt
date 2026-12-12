@@ -2123,6 +2123,10 @@ components:
       - type
       - status
       properties:
+        decisionNumber:
+          type: string
+          maxLength: 400
+          description: Номер заявления, по которому вынесено решение.
         revision: {type: integer, minimum: 1}
         approvedById: {type: string, format: uuid}
         returnReason: {type: string}

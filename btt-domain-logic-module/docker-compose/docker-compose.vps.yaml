@@ -1,0 +1,65 @@
+name: btt-vps
+
+services:
+  app:
+    extends:
+      file: docker-compose.app.yaml
+      service: app
+    restart: unless-stopped
+    network_mode: host
+    ports: !reset []
+    depends_on: !override
+      zeebe:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: !reset null
+      SERVER_ADDRESS: 127.0.0.1
+      SERVER_FORWARD_HEADERS_STRATEGY: framework
+      SPRING_DATASOURCE_URL: jdbc:postgresql://127.0.0.1:${BTT_DB_PORT:-5432}/btt_business_logic_module_db
+      SPRING_DATASOURCE_USERNAME: ${BTT_DB_USER:?Set BTT_DB_USER in .env}
+      SPRING_DATASOURCE_PASSWORD: ${BTT_DB_PASSWORD:?Set BTT_DB_PASSWORD in .env}
+      BTT_ZEEBE_GRPC_ADDRESS: http://127.0.0.1:26500
+      BTT_ADMIN_USERNAME: ${BTT_ADMIN_USERNAME:?Set BTT_ADMIN_USERNAME in .env}
+      BTT_ADMIN_EMAIL: ${BTT_ADMIN_EMAIL:?Set BTT_ADMIN_EMAIL in .env}
+      BTT_ADMIN_PASSWORD: ${BTT_ADMIN_PASSWORD:?Set BTT_ADMIN_PASSWORD in .env}
+
+  zeebe:
+    extends:
+      file: docker-compose.camunda.yaml
+      service: zeebe
+    restart: unless-stopped
+    ports: !override
+      - "127.0.0.1:8088:8080"
+      - "127.0.0.1:26500:26500"
+    environment:
+      CAMUNDA_SECURITY_INITIALIZATION_USERS_0_USERNAME: ${BTT_OPERATE_USERNAME:?Set BTT_OPERATE_USERNAME in .env}
+      CAMUNDA_SECURITY_INITIALIZATION_USERS_0_PASSWORD: ${BTT_OPERATE_PASSWORD:?Set BTT_OPERATE_PASSWORD in .env}
+      CAMUNDA_SECURITY_INITIALIZATION_USERS_0_NAME: BTT Operator
+      CAMUNDA_SECURITY_INITIALIZATION_USERS_0_EMAIL: ${BTT_ADMIN_EMAIL:?Set BTT_ADMIN_EMAIL in .env}
+      CAMUNDA_SECURITY_INITIALIZATION_DEFAULTROLES_ADMIN_USERS_0: ${BTT_OPERATE_USERNAME:?Set BTT_OPERATE_USERNAME in .env}
+
+  elasticsearch:
+    extends:
+      file: docker-compose.camunda.yaml
+      service: elasticsearch
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2.11-alpine
+    restart: unless-stopped
+    network_mode: host
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      BTT_DOMAIN: ${BTT_DOMAIN:?Set BTT_DOMAIN in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  btt_zeebe_data:
+  btt_elasticsearch_data:
+  caddy_data:
+  caddy_config:

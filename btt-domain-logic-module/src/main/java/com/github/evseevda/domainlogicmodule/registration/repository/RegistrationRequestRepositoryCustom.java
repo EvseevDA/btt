@@ -19,7 +19,7 @@ interface RegistrationRequestRepositoryCustom {
             UUID source,
             String data,
             UUID actor,
-            int type);
+            int type, String initialCarrierName);
 
     /** Блокирует перевозчика на время проверки другой открытой заявки. */
     void lockTransporterById(UUID transporter);

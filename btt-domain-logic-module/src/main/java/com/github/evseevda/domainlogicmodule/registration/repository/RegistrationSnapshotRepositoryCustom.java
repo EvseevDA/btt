@@ -1,5 +1,6 @@
 package com.github.evseevda.domainlogicmodule.registration.repository;
 
+import com.github.evseevda.domainlogicmodule.transporter.domain.TransporterEntity;
 import java.time.LocalDate;
 import java.util.Optional;
 import java.util.UUID;
@@ -16,16 +17,16 @@ interface RegistrationSnapshotRepositoryCustom {
     UUID getTransportKindIdByVersionId(UUID source);
 
     /** Создаёт активного перевозчика для подключённой организации. */
-    void insertTransporter(UUID id, UUID organization, UUID kind);
+    void insertTransporter(UUID id, UUID organization, UUID kind, String name);
 
     /** Блокирует перевозчика для последовательной нумерации версий. */
-    void lockTransporterById(UUID id);
+    TransporterEntity lockTransporterById(UUID id);
 
     /** Обновляет текущее состояние перевозчика. */
-    void updateTransporter(UUID kind, int status, UUID id);
+    void updateTransporter(UUID kind, int status, UUID id, String name);
 
     /** Добавляет новую версию перевозчика. */
-    void insertVersion(UUID id, UUID version, UUID kind, int status);
+    void insertVersion(UUID id, UUID version, UUID kind, int status, String name);
 
     /** Копирует лицензии в новый снимок с выделением новых идентификаторов. */
     void copyVersionLicenses(UUID version, UUID source);
@@ -40,6 +41,12 @@ interface RegistrationSnapshotRepositoryCustom {
             LocalDate issued,
             LocalDate expires,
             String authority);
+
+    /** Закрепляет номер за перевозчиком с блокировкой организации. */
+    boolean reserveCertificateNumber(UUID organization, UUID transporter, String number);
+
+    /** Читает номер версии, соответствующий действующему снимку. */
+    String getCertificateNumberByTransporterId(UUID transporter);
 
     /** Создаёт постоянную запись РУ. */
     void insertCertificate(UUID certificate, UUID transporter, String number);
@@ -58,5 +65,5 @@ interface RegistrationSnapshotRepositoryCustom {
 
     /** Добавляет версию РУ со ссылкой на новый снимок перевозчика. */
     void insertCertificateVersion(
-            UUID id, UUID certificate, UUID version, UUID previous, String description);
+            UUID id, UUID certificate, UUID version, UUID previous, String description, boolean cancellation, String number);
 }

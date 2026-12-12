@@ -1,12 +1,14 @@
 package com.github.evseevda.domainlogicmodule.registration.repository;
 
 import com.github.evseevda.domainlogic.model.RegistrationCertificateDto;
+import com.github.evseevda.domainlogic.model.RegistrationCertificateSummary;
 import com.github.evseevda.domainlogic.model.RegistrationCertificateVersionDto;
 import com.github.evseevda.domainlogic.model.TransporterLicenseDto;
 import com.github.evseevda.domainlogic.model.TransporterVersionDto;
 import com.github.evseevda.domainlogicmodule.organization.domain.OrganizationMembershipEntity;
 import com.github.evseevda.domainlogicmodule.persistence.JpaQueries;
 import com.github.evseevda.domainlogicmodule.registration.certificate.domain.RegistrationCertificateEntity;
+import com.github.evseevda.domainlogicmodule.registration.certificate.domain.RegistrationCertificateStatus;
 import com.github.evseevda.domainlogicmodule.registration.certificate.domain.RegistrationCertificateVersionEntity;
 import com.github.evseevda.domainlogicmodule.registration.repository.RegistrationRequestRepository.RegistrationRequestProjection;
 import com.github.evseevda.domainlogicmodule.registration.request.domain.TransporterRequestEntity;
@@ -37,6 +39,8 @@ class RegistrationHistoryRepositoryCustomImpl extends JpaQueries
             List<Integer> types,
             UUID transporter,
             Integer type,
+            boolean cancellationsOnly,
+            boolean assignedToMe,
             Integer status,
             int limit,
             int offset) {
@@ -57,13 +61,16 @@ class RegistrationHistoryRepositoryCustomImpl extends JpaQueries
                         : types.stream().map(TransporterRequestType::fromId).toList();
         return createTypedQuery(
                         """
-                select r from TransporterRequestEntity r
+                select r from TransporterRequestEntity r join fetch r.organization
                 where (r.applicantContact.id = :actor or r.executor.id = :actor or (:reviews = true and r.type in :types)
                     or (r.type <> CANCELLATION_BY_PORTAL_ADMINISTRATION and exists (
                         select m.id from OrganizationMembershipEntity m where m.id.organizationId = r.organization.id
                         and m.id.userId = :actor and m.role = REPRESENTATIVE)))
                   and (:transporter is null or r.transporter.id = :transporter)
+                  and (:assignedToMe = false or r.executor.id = :actor)
                   and (:type is null or r.type = :type)
+                  and (:cancellationsOnly = false or r.type in (
+                      CANCELLATION_BY_TRANSPORTER, CANCELLATION_BY_PORTAL_ADMINISTRATION))
                   and (:state is null or r.status = :state)
                 order by r.createdAt desc, r.id
                 """,
@@ -74,12 +81,51 @@ class RegistrationHistoryRepositoryCustomImpl extends JpaQueries
                 .setParameter("transporter", transporter)
                 .setParameter("state", state)
                 .setParameter("type", filterType)
+                .setParameter("cancellationsOnly", cancellationsOnly)
+                .setParameter("assignedToMe", assignedToMe)
                 .setFirstResult(offset)
                 .setMaxResults(limit)
                 .getResultList()
                 .stream()
                 .map(RegistrationRequestRepositoryCustomImpl::projection)
                 .toList();
+    }
+
+    /** Запрашивает удостоверения с проверкой членства и серверной пагинацией. */
+    @Override
+    public List<RegistrationCertificateSummary> findAllCertificates(
+            UUID actor, boolean administrator, String search, UUID kind, Integer status, int offset, int limit) {
+        return createTypedQuery("""
+                select c from RegistrationCertificateEntity c
+                join fetch c.transporter t join fetch t.organization o
+                where (:administrator = true or exists (
+                    select m.id from OrganizationMembershipEntity m
+                    where m.id.organizationId = o.id and m.id.userId = :actor))
+                  and (:kind is null or t.transportKind.id = :kind)
+                  and (:status is null or c.status = :status)
+                  and (:search = '' or locate(lower(:search), lower(c.certificateNumber)) > 0
+                    or locate(lower(:search), lower(t.name)) > 0
+                    or locate(lower(:search), lower(o.name)) > 0 or locate(:search, o.inn) > 0)
+                order by c.createdAt desc, c.id
+                """, RegistrationCertificateEntity.class)
+                .setParameter("administrator", administrator)
+                .setParameter("actor", actor)
+                .setParameter("kind", kind)
+                .setParameter("status", status == null ? null : RegistrationCertificateStatus.fromId(status))
+                .setParameter("search", search)
+                .setFirstResult(offset)
+                .setMaxResults(limit)
+                .getResultList().stream()
+                .map(certificate -> {
+                    var transporter = certificate.getTransporter();
+                    var organization = transporter.getOrganization();
+                    return new RegistrationCertificateSummary()
+                            .id(certificate.getId()).transporterId(transporter.getId())
+                            .certificateNumber(certificate.getCertificateNumber())
+                            .transporterName(transporter.getName()).organizationName(organization.getName())
+                            .organizationInn(organization.getInn()).transportKindId(transporter.getTransportKind().getId())
+                            .status(certificate.getStatus().getId());
+                }).toList();
     }
 
     /** Возвращает РУ и идентификатор его последней версии. */
@@ -161,6 +207,7 @@ class RegistrationHistoryRepositoryCustomImpl extends JpaQueries
                 .map(
                         v ->
                                 new TransporterVersionDto(
+                                        v.getName(),
                                         version,
                                         transporter,
                                         v.getVersionNumber(),
@@ -231,6 +278,7 @@ class RegistrationHistoryRepositoryCustomImpl extends JpaQueries
     private static RegistrationCertificateVersionDto toDto(
             RegistrationCertificateVersionEntity version) {
         return new RegistrationCertificateVersionDto(
+                        version.getCertificateNumber(),
                         version.getId(),
                         version.getCertificate().getId(),
                         version.getVersionNumber(),

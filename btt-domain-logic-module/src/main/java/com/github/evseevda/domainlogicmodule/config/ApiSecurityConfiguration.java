@@ -57,12 +57,15 @@ class ApiSecurityConfiguration {
                                                 "/api/v1/trips/*",
                                                 "/api/v1/trips/*/seats",
                                                 "/api/v1/routes/*",
+                                                "/api/v1/transport-points",
+                                                "/api/v1/transporters",
                                                 "/api/v1/transport-kinds",
                                                 "/api/v1/transport-kinds/*")
                                         .permitAll()
                                         .requestMatchers(
                                                 HttpMethod.POST,
                                                 "/api/v1/users",
+                                                "/api/v1/representative-registrations",
                                                 "/api/v1/auth/token")
                                         .permitAll()
                                         .requestMatchers("/api/v1/**")

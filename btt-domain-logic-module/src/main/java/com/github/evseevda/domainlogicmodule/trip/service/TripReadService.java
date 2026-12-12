@@ -41,15 +41,22 @@ public class TripReadService {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST, "Некорректный интервал отправления");
         }
+        if (filter.minPrice() != null && filter.maxPrice() != null
+                && filter.minPrice().compareTo(filter.maxPrice()) > 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Цена от превышает цену до");
+        }
         return repository.findAllTripsMatchingFilters(
                 filter.route(),
                 filter.transporter(),
                 filter.kind(),
+                filter.departurePointId(),
+                filter.destinationPointId(),
                 normalizeFilterText(filter.source()),
                 normalizeFilterText(filter.destination()),
                 normalizeFilterText(filter.carrier()),
                 toUtcLocalDateTime(filter.from()),
                 toUtcLocalDateTime(filter.until()),
+                filter.minPrice(),
                 filter.maxPrice(),
                 filter.bookable(),
                 offset,
@@ -78,11 +85,14 @@ public class TripReadService {
      * @param route идентификатор маршрута
      * @param transporter идентификатор перевозчика
      * @param kind идентификатор вида транспорта
+     * @param departurePointId идентификатор пункта отправления
+     * @param destinationPointId идентификатор пункта назначения
      * @param source фрагмент названия пункта отправления
      * @param destination фрагмент названия пункта назначения
-     * @param carrier фрагмент названия организации перевозчика
+     * @param carrier фрагмент названия перевозчика
      * @param from нижняя граница отправления включительно
      * @param until верхняя граница отправления исключительно
+     * @param minPrice минимальный тариф
      * @param maxPrice максимальный тариф
      * @param bookable признак отбора будущих рейсов, доступных для бронирования
      */
@@ -90,11 +100,14 @@ public class TripReadService {
             UUID route,
             UUID transporter,
             UUID kind,
+            UUID departurePointId,
+            UUID destinationPointId,
             String source,
             String destination,
             String carrier,
             OffsetDateTime from,
             OffsetDateTime until,
+            BigDecimal minPrice,
             BigDecimal maxPrice,
             boolean bookable) {}
 }

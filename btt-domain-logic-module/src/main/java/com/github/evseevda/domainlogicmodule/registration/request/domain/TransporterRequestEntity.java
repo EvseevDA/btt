@@ -83,6 +83,10 @@ public class TransporterRequestEntity {
     @Column(name = "pending_command_id")
     private UUID pendingCommandId;
 
+    /** Человекочитаемый номер заявления, зафиксированный при создании. */
+    @Column(name = "request_number", nullable = false, length = 400)
+    private String requestNumber;
+
     protected TransporterRequestEntity() {}
 
     /** Создаёт новую запись с уже выделенным идентификатором. */
@@ -94,7 +98,7 @@ public class TransporterRequestEntity {
             String proposedData,
             UserAccountEntity applicantContact,
             TransporterRequestType type,
-            LocalDateTime createdAt) {
+            LocalDateTime createdAt, String requestNumber) {
         this.id = id;
         this.transporter = transporter;
         this.organization = organization;
@@ -103,6 +107,7 @@ public class TransporterRequestEntity {
         this.applicantContact = applicantContact;
         this.type = type;
         this.createdAt = createdAt;
+        this.requestNumber = requestNumber;
         status = TransporterRequestStatus.DRAFT;
     }
 

@@ -34,14 +34,14 @@ class TripRepositoryCustomImpl extends JpaQueries implements TripRepositoryCusto
                     + ")";
     private static final String TRIPS =
             """
-            select t as trip, o.name as carrierName, case when
+            select t as trip, c.name as carrierName, case when
             """
                     + SALE_OPEN
                     + " then "
                     + FREE_COUNT
                     + """
              else 0 end as free
-            from TripEntity t join t.route r join t.transporter c join c.organization o
+            from TripEntity t join t.route r join t.transporter c
             """;
 
     /** Подключает репозиторий рейсов и EntityManager для поиска. */
@@ -65,11 +65,14 @@ class TripRepositoryCustomImpl extends JpaQueries implements TripRepositoryCusto
             UUID route,
             UUID transporter,
             UUID kind,
+            UUID departurePointId,
+            UUID destinationPointId,
             String source,
             String destination,
             String carrier,
             LocalDateTime from,
             LocalDateTime until,
+            BigDecimal minPrice,
             BigDecimal maxPrice,
             boolean bookable,
             int offset,
@@ -78,14 +81,25 @@ class TripRepositoryCustomImpl extends JpaQueries implements TripRepositoryCusto
                         TRIPS
                                 + """
                 where (:route is null or r.id = :route)
+                  and t.status <> CANCELLED
                   and (:transporter is null or c.id = :transporter)
+                  and (:departurePoint is null or r.departurePoint.id = :departurePoint)
+                  and (:destinationPoint is null or r.destinationPoint.id = :destinationPoint)
                   and (:kind is null or r.transportKind.id = :kind)
                   and (:source = '' or locate(lower(:source), lower(r.source)) > 0)
                   and (:dest = '' or locate(lower(:dest), lower(r.dest)) > 0)
-                  and (:carrier = '' or locate(lower(:carrier), lower(o.name)) > 0)
+                  and (:carrier = '' or locate(lower(:carrier), lower(c.name)) > 0)
                   and (cast(:from as LocalDateTime) is null or t.departureAt >= :from)
                   and (cast(:until as LocalDateTime) is null or t.departureAt < :until)
-                  and (:maxPrice is null or t.basePrice <= :maxPrice)
+                  and ((:minPrice is null and :maxPrice is null) or exists (
+                    select s.id from TripSeatEntity s where s.id.tripId = t.id
+                      and (:minPrice is null or s.price >= :minPrice)
+                      and (:maxPrice is null or s.price <= :maxPrice)
+                      and (:bookable = false or
+                """
+                                + FREE_SEAT
+                                + """
+                      )))
                   and (:bookable = false or (
                 """
                                 + SALE_OPEN
@@ -96,11 +110,14 @@ class TripRepositoryCustomImpl extends JpaQueries implements TripRepositoryCusto
                 .setParameter("route", route)
                 .setParameter("transporter", transporter)
                 .setParameter("kind", kind)
+                .setParameter("departurePoint", departurePointId)
+                .setParameter("destinationPoint", destinationPointId)
                 .setParameter("source", source)
                 .setParameter("dest", destination)
                 .setParameter("carrier", carrier)
                 .setParameter("from", from)
                 .setParameter("until", until)
+                .setParameter("minPrice", minPrice)
                 .setParameter("maxPrice", maxPrice)
                 .setParameter("bookable", bookable)
                 .setParameter("now", getCurrentUtcDateTime())
@@ -122,7 +139,7 @@ class TripRepositoryCustomImpl extends JpaQueries implements TripRepositoryCusto
     @Override
     public List<TripSeatDto> findAllSeatsByTripId(UUID id) {
         return createTypedQuery(
-                        "select s.id.seatCode as code, case when "
+                        "select s.id.seatCode as code, s.price as price, case when "
                                 + SALE_OPEN
                                 + " and "
                                 + FREE_SEAT
@@ -140,7 +157,8 @@ class TripRepositoryCustomImpl extends JpaQueries implements TripRepositoryCusto
                         row ->
                                 new TripSeatDto(
                                         row.get("code", String.class),
-                                        row.get("available", Boolean.class)))
+                                        row.get("available", Boolean.class),
+                                        row.get("price", BigDecimal.class)))
                 .toList();
     }
 

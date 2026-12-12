@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useState } from 'react'
-import { dateTime, isoLocal, money, parseUtc, post, query } from '../api'
-import { Badge, Empty, Field, PageTitle, Pager, Resource, Status } from '../ui'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { dateTime, listAll, money, parseUtc, post, query } from '../api'
+import { Badge, Empty, Field, FilterPanel, PageTitle, Pager, Resource, SearchPicker, SelectField, Status } from '../ui'
 import { useAction, useResource } from '../hooks'
-import { values } from '../api'
 
 const pageSize = 12
 
@@ -24,54 +23,121 @@ async function tripLabels(api, trips, signal) {
   }))
 }
 
+const initialFilters = { source: '', destination: '', departurePointId: '', destinationPointId: '', carrier: '', transportKindId: '', date: '', minPrice: '', maxPrice: '', bookableOnly: true }
+
 export function TripSearch({ api, kinds }) {
+  const [form, setForm] = useState(initialFilters)
   const [filters, setFilters] = useState({ bookableOnly: true })
   const [offset, setOffset] = useState(0)
   const [validation, setValidation] = useState('')
+  const [resetKey, setResetKey] = useState(0)
+  const loadCatalog = useCallback(async signal => {
+    const [lists, carriers] = await Promise.all([
+      Promise.all(kinds.map(kind => listAll(api, '/transport-points', { transportKindId: kind.id }, signal))),
+      listAll(api, '/transporters', {}, signal),
+    ])
+    const points = new Map()
+    lists.forEach((list, index) => list.forEach(point => {
+      if (!points.has(point.id)) points.set(point.id, { value: point.id, label: `${point.city}, ${point.name}`, kinds: new Set() })
+      points.get(point.id).kinds.add(kinds[index].id)
+    }))
+    return {
+      points: [...points.values()].sort((a, b) => a.label.localeCompare(b.label, 'ru')),
+      carriers: carriers.filter(carrier => carrier.status === 1),
+    }
+  }, [api, kinds])
+  const catalog = useResource(loadCatalog)
+  const points = catalog.data?.points || []
+  const from = points.find(point => point.value === form.departurePointId)
+  const to = points.find(point => point.value === form.destinationPointId)
+  const compatible = kinds.filter(kind => (!from || from.kinds.has(kind.id)) && (!to || to.kinds.has(kind.id)))
+  const selectedKind = compatible.some(kind => kind.id === form.transportKindId) ? form.transportKindId : ''
+  const unavailable = Boolean(from && to && !compatible.length)
+  const carriers = [...new Set((catalog.data?.carriers || [])
+    .filter(carrier => selectedKind ? carrier.transportKindId === selectedKind
+      : compatible.some(kind => kind.id === carrier.transportKindId)).map(carrier => carrier.name))]
+    .sort((a, b) => a.localeCompare(b, 'ru')).map(name => ({ value: name, label: name }))
+
   const load = useCallback(async signal => {
     const rows = await api('/trips' + query({ ...filters, offset, limit: pageSize }), { signal })
     return { rows, labels: await tripLabels(api, rows, signal) }
   }, [api, filters, offset])
   const trips = useResource(load)
+  const update = (key, value) => {
+    setForm(current => ({ ...current, [key]: value }))
+    setValidation('')
+  }
+
   function search(event) {
-    const form = values(event)
-    const from = isoLocal(form.departureFrom)
-    const until = isoLocal(form.departureUntil)
-    if (from && until && from >= until) {
-      setValidation('Конец интервала должен быть позже начала.')
+    event.preventDefault()
+    if (form.minPrice && form.maxPrice && Number(form.minPrice) > Number(form.maxPrice)) {
+      setValidation('Цена «от» не должна превышать цену «до».')
       return
     }
-    setValidation('')
+    if (unavailable) return
+    const { date, ...criteria } = form
+    if (criteria.departurePointId) delete criteria.source
+    if (criteria.destinationPointId) delete criteria.destination
+    let departureFrom, departureUntil
+    if (date) {
+      const start = new Date(`${date}T00:00`)
+      departureFrom = start.toISOString()
+      start.setDate(start.getDate() + 1)
+      departureUntil = start.toISOString()
+    }
     setOffset(0)
-    setFilters({
-      ...form, source: form.source.trim(), destination: form.destination.trim(), carrier: form.carrier.trim(),
-      departureFrom: from, departureUntil: until, bookableOnly: form.bookableOnly === 'on',
-    })
+    setFilters({ ...criteria, transportKindId: selectedKind, departureFrom, departureUntil })
   }
+
   return <>
-    <section className="trip-hero"><PageTitle title="Найти рейс">Выберите направление и время поездки.</PageTitle>
-      <form onSubmit={search} className="search-form">
-        <Field label="Откуда"><input name="source" placeholder="Пункт отправления" maxLength={255} /></Field>
-        <Field label="Куда"><input name="destination" placeholder="Пункт назначения" maxLength={255} /></Field>
-        <Field label="Отправление с"><input name="departureFrom" type="datetime-local" /></Field>
-        <Field label="Отправление до"><input name="departureUntil" type="datetime-local" /></Field>
-        <Field label="Вид транспорта"><select name="transportKindId"><option value="">Любой</option>
-          {kinds.map(kind => <option key={kind.id} value={kind.id}>{kind.name}</option>)}</select></Field>
-        <Field label="Перевозчик"><input name="carrier" placeholder="Название организации" maxLength={255} /></Field>
-        <Field label="Максимальная цена, ₽"><input name="maxPrice" type="number" min="0" step="0.01" /></Field>
-        <label className="check search-check"><input type="checkbox" name="bookableOnly" defaultChecked /> Только со свободными местами</label>
-        <button>Найти рейсы</button>
-        <Status error={validation} />
-      </form>
+    <section className="trip-hero">
+      <PageTitle title="Доступные рейсы" />
+      <FilterPanel>
+        <form key={resetKey} onSubmit={search} className="search-form">
+          {[['source', 'Откуда', 'departurePointId', form.destinationPointId],
+            ['destination', 'Куда', 'destinationPointId', form.departurePointId]].map(([key, label, id, excluded]) =>
+            <SearchPicker key={key} label={label} options={points.filter(point => point.value !== excluded)}
+              text={form[key]} onText={value => update(key, value)} loading={catalog.loading}
+              onSelect={value => {
+                setForm(current => {
+                  const point = points.find(item => item.value === value)
+                  return { ...current, [id]: value,
+                    transportKindId: !point || point.kinds.has(current.transportKindId) ? current.transportKindId : '' }
+                })
+              }} />)}
+          <SearchPicker label="Перевозчик" options={carriers} text={form.carrier}
+            onText={value => update('carrier', value)} loading={catalog.loading} />
+          <Field label="Дата отправления"><input type="date" value={form.date} onChange={event => update('date', event.target.value)} /></Field>
+          <SelectField label="Вид транспорта" value={selectedKind}
+            onChange={value => update('transportKindId', value)}
+            placeholder={unavailable ? 'Нет подходящих видов транспорта' : 'Любой'}
+            empty={unavailable ? 'Нет подходящих видов транспорта для этих пунктов.' : undefined}
+            options={compatible.map(kind => ({ value: kind.id, label: kind.name }))} />
+          {[['minPrice', 'Цена от, ₽'], ['maxPrice', 'Цена до, ₽']].map(([key, label]) =>
+            <Field label={label} key={key} validate={() => form.minPrice && form.maxPrice
+              && Number(form.minPrice) > Number(form.maxPrice) ? 'Цена «от» не должна превышать цену «до».' : ''}><input type="number" min="0" max="9999999999.99" step="0.01"
+              value={form[key]} onChange={event => update(key, event.target.value)} /></Field>)}
+          <label className="check search-check"><input type="checkbox" checked={form.bookableOnly}
+            onChange={event => update('bookableOnly', event.target.checked)} /> Только со свободными местами</label>
+          <Status error={validation || catalog.error} />
+          <div className="actions"><button disabled={unavailable}>Найти рейсы</button><button type="button" className="secondary" onClick={() => {
+            setForm(initialFilters)
+            setResetKey(key => key + 1)
+            setOffset(0)
+            setValidation('')
+            setFilters({ bookableOnly: true })
+          }}>Сбросить</button></div>
+        </form>
+      </FilterPanel>
     </section>
-    <section className="section"><h2>Доступные рейсы</h2>
+    <section className="section" aria-label="Результаты поиска">
       <Resource value={trips}>{({ rows, labels }) => <>
         {!rows.length && <Empty>Рейсы не найдены. Попробуйте изменить условия поиска.</Empty>}
         <div className="results">{rows.map(trip => <article className="panel trip-card" key={trip.id}>
-          <div><p className="muted metadata">{labels[trip.id].kind} · {labels[trip.id].carrier}</p>
+          <div><p className="muted metadata trip-meta"><TransportIcon kind={labels[trip.id].kind} /> {labels[trip.id].carrier}</p>
             <h3>{labels[trip.id].route}</h3>
             <p className="trip-time">{dateTime(trip.departureAt)} → {dateTime(trip.arrivalAt)}</p></div>
-          <div className="trip-card-action"><strong>{money(trip.basePrice)}</strong>
+          <div className="trip-card-action trip-fare"><strong>от {money(trip.basePrice)}</strong>
             <span className="muted">Свободных мест: {trip.availableSeats ?? 0}</span>
             <a className="button secondary" href={`#/trips/${trip.id}`}>Выбрать рейс</a></div>
         </article>)}</div>
@@ -79,6 +145,19 @@ export function TripSearch({ api, kinds }) {
       </>}</Resource>
     </section>
   </>
+}
+
+const transportIcons = {
+  'Автобус': '🚌',
+  'Поезд': '🚆',
+  'Скоростной поезд': '🚄',
+  'Самолёт': '✈️',
+  'Водный транспорт': '🚢',
+  'Паром': '⛴️',
+}
+
+function TransportIcon({ kind }) {
+  return <span className="transport-icon" role="img" aria-label={kind} title={kind}>{transportIcons[kind] || '🚍'}</span>
 }
 
 export function TripDetails({ api, id, signedIn, canBook }) {
@@ -91,9 +170,10 @@ export function TripDetails({ api, id, signedIn, canBook }) {
   }, [api, id])
   const details = useResource(load)
   async function book() {
+    if (!seat) return
     await action.run(async () => {
       try {
-        const ticket = await post(api, '/tickets', { tripId: id, ...(seat ? { seatCode: seat } : {}) })
+        const ticket = await post(api, '/tickets', { tripId: id, seatCode: seat })
         setBooked(ticket)
         details.reload()
       } catch (error) {
@@ -105,27 +185,49 @@ export function TripDetails({ api, id, signedIn, canBook }) {
   return <>
     <a className="back" href="#/trips">← К поиску рейсов</a>
     <Status error={action.error} />
-    {canBook && booked && <div className="message notice" role="status">Билет {booked.ticketNumber} оформлен. Место {booked.seatCode}. <a href="#/tickets">Мои билеты</a></div>}
+    {canBook && booked && <BookingConfirmation ticket={booked} />}
     <Resource value={details}>{({ trip, seats, label }) => <>
       <PageTitle title={label.route}>{label.kind} · {label.carrier}</PageTitle>
       <div className="panel stack">
         <dl className="facts"><div><dt>Отправление</dt><dd>{dateTime(trip.departureAt)}</dd></div>
-          <div><dt>Прибытие</dt><dd>{dateTime(trip.arrivalAt)}</dd></div><div><dt>Стоимость</dt><dd>{money(trip.basePrice)}</dd></div></dl>
+          <div><dt>Прибытие</dt><dd>{dateTime(trip.arrivalAt)}</dd></div><div><dt>Стоимость</dt><dd>от {money(trip.basePrice)}</dd></div></dl>
         {canBook && !booked && <h2>Места</h2>}
         {!canBook && <p className="muted">{signedIn ? 'Бронирование доступно пассажирам.'
           : <><a href="#/login">Войдите</a> как пассажир, чтобы забронировать билет.</>}</p>}
         {canBook && seats.some(item => item.available) && !booked ? <form className="stack" onSubmit={event => { event.preventDefault(); book() }}>
-          <label className="check"><input type="radio" name="seat" checked={!seat} onChange={() => setSeat('')} /> Подобрать свободное место автоматически</label>
-          <div className="seat-map" aria-label="Места рейса">
+          <div className="seat-map" aria-label="Места рейса" style={{
+            '--seat-content': Math.max(...seats.flatMap(item => [item.seatCode.length, money(item.price).length])) + 'ch',
+          }}>
             {seats.map(item => <label key={item.seatCode} className={`seat ${item.available ? '' : 'taken'}`}>
               <input type="radio" name="seat" disabled={!item.available} value={item.seatCode} checked={seat === item.seatCode}
-                onChange={() => setSeat(item.seatCode)} /><span>{item.seatCode}</span>
+                onChange={() => setSeat(item.seatCode)} /><span><strong>{item.seatCode}</strong><span>{money(item.price)}</span></span>
             </label>)}
           </div>
-          <button disabled={action.busy}>Забронировать билет</button>
+          <button disabled={action.busy || !seat}>Забронировать билет</button>
         </form> : canBook && !booked && <Empty>На этот рейс сейчас нет доступных мест.</Empty>}
       </div>
     </>}</Resource>
+  </>
+}
+
+function BookingConfirmation({ ticket }) {
+  const dialog = useRef(null)
+  useEffect(() => {
+    const element = dialog.current
+    element.showModal()
+    return () => element.close()
+  }, [])
+  return <>
+    <p className="message notice" role="status">Билет оформлен. Место {ticket.seatCode} · {money(ticket.price)}.</p>
+    <dialog ref={dialog} className="booking-dialog" aria-label="Билет оформлен">
+      <h2>Билет оформлен</h2>
+      <p>Номер места: <strong>{ticket.seatCode}</strong></p>
+      <p>Стоимость: {money(ticket.price)}</p>
+      <div className="actions">
+        <a className="button" href="#/tickets">Мои билеты</a>
+        <form method="dialog"><button className="secondary">Закрыть</button></form>
+      </div>
+    </dialog>
   </>
 }
 
@@ -159,9 +261,9 @@ function TicketCard({ ticket, trip, label, api, reload }) {
       return () => clearTimeout(timer)
     }
   }, [trip.departureAt])
-  const canCancel = ticket.status === 1 && trip.status === 1 && !departed
+  const canCancel = trip.status === 1 && !departed
   return <article className="panel trip-card">
-    <div><p className="muted metadata">Билет {ticket.ticketNumber}</p><h3>{label.route}</h3>
+    <div><h3>{label.route}</h3>
       <p>{dateTime(trip.departureAt)} · Место {ticket.seatCode || '—'} · {money(ticket.price)}</p>
       <Status error={action.error} />
       {confirm && <div className="actions"><span>Отменить билет?</span>

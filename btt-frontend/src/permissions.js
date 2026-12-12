@@ -1,8 +1,8 @@
 export const requestTypes = {
   1: 'Первичная регистрация',
   2: 'Внесение изменений',
-  3: 'Отмена по инициативе перевозчика',
-  4: 'Отмена по инициативе администрации',
+  3: 'Отмена регистрации',
+  4: 'Отмена регистрации',
 }
 
 export function canAdmin(permissions) {
@@ -21,13 +21,14 @@ export function canOpenSection(section, session) {
     case 'tickets': return isPassenger(session)
     case 'organizations': return isOrganizationAccount(session) || canSeeAllOrganizations(session)
     case 'carrier': return canUseCarrierOffice(session)
+    case 'certificates': return canUseCarrierOffice(session) || Boolean(session && canAdmin(session.permissions))
     case 'admin': return Boolean(session && canAdmin(session.permissions))
     default: return false
   }
 }
 
 export const organizationPermissions = {
-  CONFIRM_MEMBERS: 'Подтверждать вступление сотрудников',
+  CONFIRM_MEMBERS: 'Добавлять сотрудников',
   SUBMIT_INITIAL_REGISTRATION: 'Подавать заявления на регистрацию',
   SUBMIT_AMENDMENT: 'Подавать заявления на изменение',
   SUBMIT_CANCELLATION: 'Подавать заявления на отмену',

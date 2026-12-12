@@ -106,7 +106,8 @@ public class RegistrationRequestService implements WorkflowJobHandler {
             }
         }
         UUID id = UUID.randomUUID();
-        repository.insertRequest(id, transporter, organization, source, data, actor, type);
+        repository.insertRequest(id, transporter, organization, source, data, actor, type,
+                type == 1 ? form.getTransporterData().getName() : null);
         return getRegistrationRequestById(id, false).dto();
     }
 
@@ -212,6 +213,11 @@ public class RegistrationRequestService implements WorkflowJobHandler {
                     Map.of("revision", revision, "returnReason", returnReason.strip()));
         } else {
             int result = decision.getType().getValue();
+            if (result == 1) {
+                var dto = request.dto();
+                snapshots.reserveNumber(requestId, dto.getOrganizationId(), dto.getTransporterId(),
+                        getRequestTypeId(request), request.proposedData());
+            }
             enqueueWorkflowAction(
                     request,
                     result == 2
@@ -223,7 +229,7 @@ public class RegistrationRequestService implements WorkflowJobHandler {
         return request.dto();
     }
 
-    /** Ставит в очередь отзыв заявления, доступный только подателю до согласования. */
+    /** Ставит в очередь отзыв открытого заявления по запросу его заявителя. */
     @Transactional
     public TransporterRequestDto withdrawRegistrationRequest(UUID requestId) {
         var request = getRegistrationRequestById(requestId, true);
@@ -289,6 +295,7 @@ public class RegistrationRequestService implements WorkflowJobHandler {
             String description = repository.findChangeDescriptionByRequestId(id).orElse(null);
             UUID transporter =
                     snapshots.applyRegistrationSnapshot(
+                            id,
                             dto.getOrganizationId(),
                             dto.getTransporterId(),
                             dto.getSourceTransporterVersionId(),

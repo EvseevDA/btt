@@ -17,13 +17,14 @@ import com.github.evseevda.domainlogicmodule.trip.domain.TripEntity;
 import com.github.evseevda.domainlogicmodule.trip.domain.TripSeatEntity;
 import com.github.evseevda.domainlogicmodule.trip.repository.TripRepository;
 import com.github.evseevda.domainlogicmodule.trip.repository.TripSeatRepository;
+import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.LinkedHashMap;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
-import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.context.annotation.Profile;
@@ -86,18 +87,24 @@ public class TripScheduleService {
         if (!departureAt.isAfter(Instant.now()) || !arrivalAt.isAfter(departureAt)) {
             throw bad("Рейс должен отправляться в будущем и прибывать после отправления");
         }
-        if (form.getSeatCodes().stream().anyMatch(Objects::isNull)) {
-            throw bad("Коды мест должны быть непустыми и уникальными");
+        var fares = new LinkedHashMap<String, BigDecimal>();
+        for (var seat : form.getSeats()) {
+            if (seat == null || seat.getSeatCode() == null || seat.getSeatCode().isBlank()) {
+                throw bad("Укажите код каждого места");
+            }
+            var price = seat.getPrice();
+            if (price == null || price.signum() < 0
+                    || price.compareTo(new BigDecimal("9999999999.99")) > 0
+                    || price.stripTrailingZeros().scale() > 2) {
+                throw bad("Укажите цену места от 0 до 9 999 999 999,99 ₽ с точностью до копейки");
+            }
+            String code = seat.getSeatCode().strip();
+            if (fares.putIfAbsent(code, price.setScale(2, RoundingMode.UNNECESSARY)) != null) {
+                throw bad("Код места «" + code + "» уже использован");
+            }
         }
-        var codes = form.getSeatCodes().stream().map(String::strip).distinct().toList();
-        if (codes.size() != form.getSeatCodes().size()
-                || codes.stream().anyMatch(String::isEmpty)) {
-            throw bad("Коды мест должны быть непустыми и уникальными");
-        }
-        var price = form.getBasePrice();
-        if (price.stripTrailingZeros().scale() > 2) {
-            throw bad("Допускается не более двух знаков после запятой");
-        }
+        var lowestPrice = fares.values().stream().min(BigDecimal::compareTo)
+                .orElseThrow(() -> bad("Добавьте хотя бы одно место"));
         var route =
                 routes.save(
                         createRoute(form, carrier.getTransportKind(), Duration.between(departureAt, arrivalAt)));
@@ -108,8 +115,9 @@ public class TripScheduleService {
                                 carrier,
                                 LocalDateTime.ofInstant(departureAt, ZoneOffset.UTC),
                                 LocalDateTime.ofInstant(arrivalAt, ZoneOffset.UTC),
-                                price.setScale(2, RoundingMode.UNNECESSARY)));
-        seats.saveAll(codes.stream().map(code -> new TripSeatEntity(trip.getId(), code)).toList());
+                                lowestPrice));
+        seats.saveAll(fares.entrySet().stream()
+                .map(fare -> new TripSeatEntity(trip.getId(), fare.getKey(), fare.getValue())).toList());
         return trips.findTripById(trip.getId()).orElseThrow();
     }
 

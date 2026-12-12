@@ -50,17 +50,23 @@ class RegistrationRequestRepositoryCustomImpl extends JpaQueries
             UUID source,
             String data,
             UUID actor,
-            int type) {
+            int type, String initialCarrierName) {
+        var organizationEntity = getReference(TransporterOrganizationEntity.class, organization);
+        var sourceVersion = getReference(TransporterVersionEntity.class, source);
+        var requestType = TransporterRequestType.fromId(type);
+        String carrierName = sourceVersion == null ? initialCarrierName : sourceVersion.getName();
+        String requestNumber = requestType.formatNumber(organizationEntity.getInn(), carrierName);
         em.persist(
                 new TransporterRequestEntity(
                         id,
                         getReference(TransporterEntity.class, transporter),
-                        getReference(TransporterOrganizationEntity.class, organization),
-                        getReference(TransporterVersionEntity.class, source),
+                        organizationEntity,
+                        sourceVersion,
                         data,
                         getReference(UserAccountEntity.class, actor),
-                        TransporterRequestType.fromId(type),
-                        getCurrentUtcDateTime()));
+                        requestType,
+                        getCurrentUtcDateTime(),
+                        requestNumber));
     }
 
     /** Блокирует перевозчика на время проверки другой открытой заявки. */
@@ -250,6 +256,8 @@ class RegistrationRequestRepositoryCustomImpl extends JpaQueries
                                 TransporterRequestDto.TypeEnum.fromValue(request.getType().getId()),
                                 request.getStatus().getId(),
                                 date(request.getCreatedAt()))
+                        .organizationName(request.getOrganization().getName())
+                        .requestNumber(request.getRequestNumber())
                         .transporterId(
                                 request.getTransporter() == null
                                         ? null

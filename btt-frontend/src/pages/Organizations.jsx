@@ -1,49 +1,48 @@
 import { canSeeAllOrganizations, hasOrganizationPermission, isOrganizationRepresentative, organizationPermissions } from '../permissions'
 import { useCallback, useState } from 'react'
 import { dateTime, post, query } from '../api'
-import { Badge, Empty, Field, PageTitle, Pager, Resource, Status } from '../ui'
+import { Badge, Empty, Field, FilterPanel, PageTitle, Pager, Resource, SelectField, Status, Tabs } from '../ui'
 import { useAction, useResource } from '../hooks'
 import { values } from '../api'
-import { OrganizationFields, OrganizationPicker } from './Auth'
+import { AccountFields, OrganizationFields } from './Auth'
 
 const size = 15
 const labels = { 1: 'На проверке', 2: 'Одобрено', 3: 'Отклонено' }
 const pendingReview = item => item.status === 1
 
 export function Organizations({ api, session }) {
-  const [form, setForm] = useState('')
+  const [tab, setTab] = useState('organizations')
+  const [form, setForm] = useState(false)
   const action = useAction()
   if (canSeeAllOrganizations(session)) return <OrganizationDirectory api={api} />
   return <>
-    <PageTitle title="Организации">Подключение организации, заявки сотрудников и полномочия.</PageTitle>
-    <div className="actions">
-      <button className="secondary" aria-expanded={form === 'register'} onClick={() => setForm(form === 'register' ? '' : 'register')}>Подключить организацию</button>
-      <button className="secondary" aria-expanded={form === 'join'} onClick={() => setForm(form === 'join' ? '' : 'join')}>Вступить в организацию</button>
-    </div>
-    <Status error={action.error} notice={action.notice} />
-    {form && <section className="panel section">
-      <h2>{form === 'register' ? 'Подключение организации' : 'Вступление в организацию'}</h2>
-      <form className="stack" onSubmit={async event => {
-        const data = values(event)
-        if (form === 'join' && !data.organizationId) return
-        const result = await action.run(() => post(api, form === 'register' ? '/organization-registrations' : '/organization-memberships', data), 'Заявка подана.')
-        if (result) {
-          setForm('')
-          location.hash = `#/organization-requests/${result.id}`
-        }
-      }}>
-        {form === 'register' ? <OrganizationFields /> : <OrganizationPicker api={api} excluded={session.organizations.map(org => org.id)} />}
-        <button disabled={action.busy}>Подать заявку</button>
-      </form>
-    </section>}
+    <PageTitle title="Организации" />
+    <Tabs active={tab} onChange={setTab} label="Разделы организаций"
+      items={[['organizations', 'Мои организации'], ['requests', 'Заявки']]} />
+    {tab === 'requests' ? <OrganizationQueue api={api} session={session} /> : <>
+      {!session.organizations.length && <div className="actions">
+        <button className="request-action" aria-expanded={form} onClick={() => setForm(!form)}>Подключить организацию</button>
+      </div>}
+      {form && <section className="panel section">
+        <h2>Подключение организации</h2>
+        <form className="stack" onSubmit={async event => {
+          const data = values(event)
+          const result = await action.run(() => post(api, '/organization-registrations', data))
+          if (result) location.hash = `#/organization-requests/${result.id}`
+        }}>
+          <OrganizationFields />
+          <Status error={action.error} />
+          <button className="request-action" disabled={action.busy}>Подать заявку</button>
+        </form>
+      </section>}
     <section className="section"><h2>Мои организации</h2>
       {!session.organizations.length && <Empty>У вас пока нет подключённых организаций.</Empty>}
       {session.organizations.map(org => <article className="panel org-card" key={org.id}>
         <div><h3>{org.name}</h3><p className="muted">{isOrganizationRepresentative(org) ? 'Представитель организации' : 'Сотрудник организации'}</p></div>
-        {isOrganizationRepresentative(org) && <a className="button secondary" href={`#/organizations/${org.id}/members`}>Сотрудники и права</a>}
+        {hasOrganizationPermission(org, 'CONFIRM_MEMBERS') && <a className="button secondary" href={`#/organizations/${org.id}/members`}>Сотрудники</a>}
       </article>)}
     </section>
-    <OrganizationQueue api={api} session={session} />
+    </>}
   </>
 }
 
@@ -76,11 +75,9 @@ export function OrganizationQueue({ api, session, admin = false }) {
   const requests = useResource(load, { poll: 4000 })
   return <section className="section">
     <h2>{admin ? 'Подключение организаций' : 'Заявки организаций'}</h2>
-    <div className="filter-row"><Field label="Статус заявки">
-      <select value={status} onChange={event => { setStatus(event.target.value); setOffset(0) }}>
-        <option value="">Все</option>{Object.entries(labels).map(([key, label]) => <option value={key} key={key}>{label}</option>)}
-      </select>
-    </Field></div>
+    <FilterPanel><div className="filter-row"><SelectField label="Статус заявки" placeholder="Все" value={status}
+      options={Object.entries(labels).map(([value, label]) => ({ value, label }))}
+      onChange={value => { setStatus(value); setOffset(0) }} /></div></FilterPanel>
     <Resource value={requests}>{data => <>
       {!data.length && <Empty>Заявок пока нет.</Empty>}
       <div className="results">{data.map(item => <article className="panel org-card" key={item.id}>
@@ -138,15 +135,16 @@ export function OrganizationRequest({ api, session, id, refreshSession }) {
 }
 
 function ReviewOrganization({ action, submit }) {
-  const [approved, setApproved] = useState(true)
+  const [result, setResult] = useState('true')
+  const approved = result === 'true'
   return <form className="stack" onSubmit={event => {
     const { comment } = values(event)
     submit({ approved, ...(comment.trim() ? { comment: comment.trim() } : {}) })
   }}>
-    <Field label="Результат проверки"><select value={String(approved)} onChange={event => setApproved(event.target.value === 'true')}>
-      <option value="true">Одобрить</option><option value="false">Отклонить</option>
-    </select></Field>
-    <Field label={approved ? 'Комментарий' : 'Причина отказа'}>
+    <SelectField label="Результат проверки" value={result} onChange={setResult} required
+      options={[{ value: 'true', label: 'Одобрить' }, { value: 'false', label: 'Отклонить' }]} />
+    <Field label={approved ? 'Комментарий' : 'Причина отказа'}
+      validate={value => !approved && !value.trim() ? 'Укажите причину отказа.' : ''}>
       <textarea name="comment" maxLength={2048} required={!approved} />
     </Field>
     <Status error={action.error} />
@@ -157,6 +155,8 @@ function ReviewOrganization({ action, submit }) {
 export function Members({ api, session, id }) {
   const organization = session.organizations.find(item => item.id === id)
   const canManage = isOrganizationRepresentative(organization)
+  const canAdd = hasOrganizationPermission(organization, 'CONFIRM_MEMBERS')
+  const action = useAction()
   const load = useCallback(signal => canManage
     ? api(`/transporter-organizations/${id}/members`, { signal })
     : Promise.resolve([]), [api, id, canManage])
@@ -164,8 +164,28 @@ export function Members({ api, session, id }) {
   return <>
     <a className="back" href="#/organizations">← К организациям</a>
     <PageTitle title="Сотрудники и права">{organization?.name}</PageTitle>
-    {!canManage ? <Empty>Управлять правами могут представители этой организации.</Empty> :
-      <Resource value={members}>{data => <div className="results">{data.map(member => <Member key={member.account.id} member={member}
+    {canAdd && <details className="panel section">
+      <summary>Добавить сотрудника</summary>
+      <form className="stack" onSubmit={async event => {
+        const form = event.currentTarget
+        const data = values(event)
+        const permissions = canManage ? new FormData(form).getAll('permissions') : []
+        delete data.permissions
+        const result = await action.run(() => post(api, `/transporter-organizations/${id}/members`, { ...data, permissions }),
+          'Сотрудник добавлен. Передайте ему логин и пароль.')
+        if (result) { form.reset(); members.reload() }
+      }}>
+        <AccountFields />
+        {canManage && <fieldset className="stack"><legend>Полномочия сотрудника</legend>
+          {Object.entries(organizationPermissions).map(([permission, label]) =>
+            <label key={permission} className="check"><input type="checkbox" name="permissions" value={permission} /> {label}</label>)}
+        </fieldset>}
+        <Status error={action.error} notice={action.notice} />
+        <button disabled={action.busy}>Создать аккаунт</button>
+      </form>
+    </details>}
+    {!canAdd && <Empty>У вас нет права добавлять сотрудников этой организации.</Empty>}
+    {canManage && <Resource value={members}>{data => <div className="results">{data.map(member => <Member key={member.account.id} member={member}
         own={member.account.id === session.account.id} api={api} organization={id} reload={members.reload} />)}</div>}</Resource>}
   </>
 }

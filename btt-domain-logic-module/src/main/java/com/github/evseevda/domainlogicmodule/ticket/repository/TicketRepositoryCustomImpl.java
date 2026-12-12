@@ -18,8 +18,6 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import org.hibernate.LockMode;
-import org.hibernate.query.SelectionQuery;
 
 /** Управляет доступом к билетам и блокировками инвентаря рейса. */
 class TicketRepositoryCustomImpl extends JpaQueries implements TicketRepositoryCustom {
@@ -46,6 +44,7 @@ class TicketRepositoryCustomImpl extends JpaQueries implements TicketRepositoryC
         return createTypedQuery(
                         """
                 select b from TicketEntity b where b.user.id = :user and (:trip is null or b.trip.id = :trip)
+                    and b.status = BOOKED and b.trip.status <> CANCELLED
                 order by b.bookedAt desc, b.id
                 """,
                         TicketEntity.class)
@@ -62,7 +61,7 @@ class TicketRepositoryCustomImpl extends JpaQueries implements TicketRepositoryC
     /** Блокирует рейс и перевозчика на чтение, пока проверяются тариф и доступность. */
     @Override
     public Optional<TripFareProjection> findFareByTripIdWithLock(UUID trip) {
-        TripEntity found = em.find(TripEntity.class, trip, LockModeType.PESSIMISTIC_READ);
+        TripEntity found = em.find(TripEntity.class, trip);
         if (found == null) {
             return Optional.empty();
         }
@@ -71,6 +70,8 @@ class TicketRepositoryCustomImpl extends JpaQueries implements TicketRepositoryC
                         TransporterEntity.class,
                         found.getTransporter().getId(),
                         LockModeType.PESSIMISTIC_READ);
+        // Обновление регистрации также блокирует сначала перевозчика, затем рейсы.
+        em.refresh(found, LockModeType.PESSIMISTIC_READ);
         return Optional.of(
                 new TripFareProjection(
                         found.getBasePrice(),
@@ -85,7 +86,6 @@ class TicketRepositoryCustomImpl extends JpaQueries implements TicketRepositoryC
             UUID ticket,
             UUID trip,
             UUID user,
-            String number,
             String seat,
             BigDecimal price,
             int status) {
@@ -108,7 +108,6 @@ class TicketRepositoryCustomImpl extends JpaQueries implements TicketRepositoryC
                         ticket,
                         found,
                         getReference(UserAccountEntity.class, user),
-                        number,
                         seat,
                         price,
                         TicketStatus.fromId(status),
@@ -142,32 +141,12 @@ class TicketRepositoryCustomImpl extends JpaQueries implements TicketRepositoryC
 
     /** Блокирует конкретное место, ожидая освобождения блокировки при конкуренции. */
     @Override
-    public Optional<String> findSeatCodeByTripIdAndCodeWithLock(UUID trip, String code) {
+    public Optional<TripSeatEntity> findSeatByTripIdAndCodeWithLock(UUID trip, String code) {
         return Optional.ofNullable(
                         em.find(
                                 TripSeatEntity.class,
                                 new TripSeatEntity.Key(trip, code),
-                                LockModeType.PESSIMISTIC_WRITE))
-                .map(seat -> seat.getId().seatCode());
-    }
-
-    /** Блокирует первое свободное место, пропуская места, занятые другой транзакцией. */
-    @Override
-    public Optional<String> findAvailableSeatCodeByTripIdWithLock(UUID trip, int booked) {
-        var query =
-                createTypedQuery(
-                                """
-                select s from TripSeatEntity s where s.id.tripId = :trip
-                    and not exists (select b.id from TicketEntity b where b.trip.id = :trip
-                        and b.seatCode = s.id.seatCode and b.status = :booked)
-                order by s.id.seatCode
-                """,
-                                TripSeatEntity.class)
-                        .setParameter("trip", trip)
-                        .setParameter("booked", TicketStatus.fromId(booked))
-                        .setMaxResults(1);
-        query.unwrap(SelectionQuery.class).setHibernateLockMode(LockMode.UPGRADE_SKIPLOCKED);
-        return findSingleResult(query).map(seat -> seat.getId().seatCode());
+                                LockModeType.PESSIMISTIC_WRITE));
     }
 
     private static TicketDto toDto(TicketEntity ticket) {
@@ -175,7 +154,6 @@ class TicketRepositoryCustomImpl extends JpaQueries implements TicketRepositoryC
                         ticket.getId(),
                         ticket.getTrip().getId(),
                         ticket.getUser().getId(),
-                        ticket.getTicketNumber(),
                         ticket.getPrice(),
                         ticket.getStatus().getId(),
                         ticket.getBookedAt().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME))

@@ -14,7 +14,7 @@ import java.time.LocalDateTime;
 import java.util.UUID;
 import lombok.Getter;
 
-/** Регистрационное удостоверение перевозчика с постоянным номером. */
+/** Регистрационное удостоверение перевозчика с номером последней версии. */
 @Entity
 @Getter
 @Table(name = "transporter_registration_certificate")
@@ -26,11 +26,11 @@ public class RegistrationCertificateEntity {
 
     /** Перевозчик, к которому относится запись. */
     @OneToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "transporter_id", nullable = false, unique = true)
+    @JoinColumn(name = "transporter_id", nullable = false)
     private TransporterEntity transporter;
 
-    /** Постоянный номер регистрационного удостоверения. */
-    @Column(name = "certificate_number", nullable = false, unique = true, length = 100)
+    /** Номер последней версии регистрационного удостоверения. */
+    @Column(name = "certificate_number", nullable = false, unique = true, length = 1600)
     private String certificateNumber;
 
     /** Текущее состояние записи. */
@@ -56,6 +56,11 @@ public class RegistrationCertificateEntity {
         this.certificateNumber = certificateNumber;
         this.status = status;
         this.createdAt = createdAt;
+    }
+
+    /** Обновляет номер для новой версии удостоверения. */
+    public void changeNumber(String number) {
+        certificateNumber = number;
     }
 
     /** Аннулирует удостоверение. */

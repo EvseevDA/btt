@@ -5,7 +5,7 @@ import { Empty, Resource } from './ui'
 import { useResource } from './hooks'
 import { Login, Signup } from './pages/Auth'
 import { Members, OrganizationRequest, Organizations } from './pages/Organizations'
-import { Certificate, CreateRegistration, RegistrationDetails } from './pages/Registration'
+import { Certificate, CertificateDirectory, CreateRegistration, RegistrationDetails } from './pages/Registration'
 import { Admin, Carrier, Schedule } from './pages/Operations'
 import { Tickets, TripDetails, TripSearch } from './pages/Trips'
 
@@ -29,6 +29,7 @@ const navigation = [
   ['tickets', 'Мои билеты'],
   ['organizations', 'Организации'],
   ['carrier', 'Перевозчик'],
+  ['certificates', 'Регистрационные удостоверения'],
   ['admin', 'Администрация'],
 ]
 
@@ -80,8 +81,7 @@ export default function App() {
 
   let content
   if (page === 'signup') {
-    content = <Signup publicApi={anonymous} api={api} signedIn={Boolean(token)} login={login}
-      session={session} refreshSession={session.reload} />
+    content = <Signup key={id} representative={id === 'representative'} publicApi={anonymous} signedIn={Boolean(token)} login={login} />
   } else if (page === 'trips' && !token) {
     content = <Resource value={kinds}>{catalog =>
       <PortalPage key={route.join('/')} page={page} id={id} api={api} kinds={catalog} />
@@ -107,7 +107,7 @@ export default function App() {
       <div className="account">
         {token ? <>
           {session.data && <span>{session.data.account.fullName}</span>}<button className="logout" onClick={logout}>Выйти</button>
-        </> : <a href="#/login">Войти</a>}
+        </> : <a href="#/login" aria-current={page === 'login' || page === 'signup' ? 'page' : undefined}>Вход и регистрация</a>}
       </div>
     </div></header>
     <main tabIndex={-1} id="main" className="container">
@@ -123,6 +123,7 @@ function PortalPage({ page, id, subpage, api, session, kinds, refreshSession }) 
   if (page === 'trips' && !id) return <TripSearch api={api} kinds={kinds} />
   if (page === 'tickets' && !id) return <Tickets api={api} />
   if (page === 'organizations' && !id) return <Organizations api={api} session={session} />
+  if (page === 'certificates' && !id) return <CertificateDirectory api={api} kinds={kinds} />
   if (page === 'carrier' && !id) return <Carrier api={api} session={session} kinds={kinds} />
   if (page === 'admin' && !id) return <Admin api={api} session={session} />
   if (page === 'registration' && id === 'new') {

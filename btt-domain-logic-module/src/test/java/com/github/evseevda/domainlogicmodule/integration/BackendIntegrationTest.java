@@ -18,7 +18,6 @@ import java.net.http.HttpResponse;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -104,7 +103,7 @@ class BackendIntegrationTest {
     void organizationAndCarrierWorkflowsEnforcePermissionsAndApplyARevisedDecisionOnlyOnce()
             throws Exception {
         assertEquals(
-                List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13"),
+                List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"),
                 db.sql(
                                 """
                 SELECT version FROM flyway_schema_history WHERE success AND version IS NOT NULL ORDER BY installed_rank
@@ -114,7 +113,7 @@ class BackendIntegrationTest {
 
         var applicant = organizationAccount();
         var admin = account(true);
-        var teammate = organizationAccount();
+
         expect(
                 403,
                 post(
@@ -165,24 +164,13 @@ class BackendIntegrationTest {
                         .param("id", onboardingId)
                         .query(String.class)
                         .single());
-        expect(403, post(onboard + "/decision", teammate.token(), Map.of("approved", true)));
+        expect(403, post(onboard + "/decision", account(false).token(), Map.of("approved", true)));
         expect(202, post(onboard + "/decision", admin.token(), Map.of("approved", true)));
         organizations.handleJob("blm_organization_registration_approve", command(onboardingId));
         UUID organization = id(expect(200, get(onboard, applicant.token())), "organizationId");
 
-        var membership =
-                expect(
-                        201,
-                        post(
-                                "/organization-memberships",
-                                teammate.token(),
-                                Map.of("organizationId", organization)));
-        UUID membershipId = id(membership, "id");
-        String memberPath = "/organization-requests/" + membershipId;
-        expect(403, post(memberPath + "/decision", admin.token(), Map.of("approved", true)));
-        expect(202, post(memberPath + "/decision", applicant.token(), Map.of("approved", true)));
-        organizations.handleJob("blm_organization_membership_approve", command(membershipId));
-        assertEquals(2, expect(200, get(memberPath, teammate.token())).path("status").asInt());
+        var teammate = createOrganizationMember(organization, applicant);
+        assertEquals("Integration Carrier", onboarding.path("organizationData").path("name").asText());
         assertFalse(
                 db.sql(
                                 """
@@ -206,12 +194,19 @@ class BackendIntegrationTest {
                                         "organizationId",
                                         organization,
                                         "transporterData",
-                                        Map.of("transportKindId", kind, "licenses", List.of()))));
+                                        Map.of("transportKindId", kind, "name", "Test Carrier", "licenses", List.of()))));
         UUID requestId = id(request, "id");
+        assertEquals("РФ.РЕГ.52" + digits + ".Test_Carrier", request.path("requestNumber").asText());
+        assertEquals("Integration Carrier", request.path("organizationName").asText());
         String path = "/registration-requests/" + requestId;
         expect(200, post(path + "/submit", applicant.token(), null));
         expect(202, post(path + "/claim", admin.token(), null));
         registrations.handleJob("blm_save_registration_assignment", command(requestId));
+        var assigned = expect(200, get("/registration-requests?assignedToMe=true", admin.token()));
+        assertTrue(java.util.stream.StreamSupport.stream(assigned.spliterator(), false)
+                .allMatch(item -> id(item, "executorId").equals(admin.id())));
+        assertTrue(java.util.stream.StreamSupport.stream(assigned.spliterator(), false)
+                .anyMatch(item -> id(item, "id").equals(requestId)));
         expect(403, post(path + "/withdraw", teammate.token(), null));
 
         var initial = expect(201, post(path + "/decision", admin.token(), Map.of("type", 1)));
@@ -301,7 +296,8 @@ class BackendIntegrationTest {
                             .path("status")
                             .asInt());
             expect(200, post(ticketPath + "/cancel", winner.token(), null));
-            var rebooked = expect(201, post("/tickets", loser.token(), Map.of("tripId", trip)));
+            assertTrue(expect(200, get("/tickets", winner.token())).isEmpty());
+            var rebooked = expect(201, post("/tickets", loser.token(), Map.of("tripId", trip, "seatCode", "A1")));
             assertEquals("A1", rebooked.path("seatCode").asText());
             assertFalse(
                     expect(200, get("/trips/" + trip + "/seats", winner.token()))
@@ -339,68 +335,30 @@ class BackendIntegrationTest {
     }
 
     @Test
-    void anotherOrganizationCannotReviewMembershipAndARejectedRequestGrantsNoAccess()
-            throws Exception {
+    void onlyAuthorizedMembersCanCreateEmployeeAccounts() throws Exception {
         var administrator = account(true);
         var owner = organizationAccount();
         var otherOwner = organizationAccount();
-        var applicant = organizationAccount();
+        var outsider = organizationAccount();
         UUID organization = connect(owner, administrator);
         connect(otherOwner, administrator);
-        UUID membership =
-                id(
-                        expect(
-                                201,
-                                post(
-                                        "/organization-memberships",
-                                        applicant.token(),
-                                        Map.of("organizationId", organization))),
-                        "id");
-        String path = "/organization-requests/" + membership;
-        expect(403, post(path + "/decision", otherOwner.token(), Map.of("approved", true)));
-        expect(403, post(path + "/decision", administrator.token(), Map.of("approved", true)));
-        expect(
-                202,
-                post(
-                        path + "/decision",
-                        owner.token(),
-                        Map.of("approved", false, "comment", "Unknown employee")));
-        organizations.handleJob("blm_organization_membership_reject", command(membership));
-
-        assertEquals(3, expect(200, get(path, applicant.token())).path("status").asInt());
-        var draft =
-                Map.of(
-                        "type",
-                        1,
-                        "organizationId",
-                        organization,
-                        "transporterData",
-                        Map.of("transportKindId", kind(), "licenses", List.of()));
-        expect(403, post("/registration-requests", applicant.token(), draft));
+        String path = "/transporter-organizations/" + organization + "/members";
+        var credentials = employeeCredentials();
+        expect(403, post(path, otherOwner.token(), credentials));
+        expect(403, post(path, administrator.token(), credentials));
+        expect(410, post("/organization-memberships", outsider.token(), Map.of("organizationId", organization)));
+        expect(201, post(path, owner.token(), credentials));
+        expect(409, post(path, owner.token(), credentials));
     }
 
     @Test
-    void approvedMembershipNeedsExplicitDelegationToRepresentOrganization() throws Exception {
+    void employeeNeedsExplicitDelegationToRepresentOrganization() throws Exception {
         var administrator = account(true);
         var owner = organizationAccount();
-        var member = organizationAccount();
         UUID organization = connect(owner, administrator);
-        UUID membership =
-                id(
-                        expect(
-                                201,
-                                post(
-                                        "/organization-memberships",
-                                        member.token(),
-                                        Map.of("organizationId", organization))),
-                        "id");
-        expect(
-                202,
-                post(
-                        "/organization-requests/" + membership + "/decision",
-                        owner.token(),
-                        Map.of("approved", true)));
-        organizations.handleJob("blm_organization_membership_approve", command(membership));
+        var member = createOrganizationMember(organization, owner);
+        expect(403, post("/transporter-organizations/" + organization + "/members",
+                member.token(), employeeCredentials()));
         var draft =
                 Map.of(
                         "type",
@@ -408,7 +366,7 @@ class BackendIntegrationTest {
                         "organizationId",
                         organization,
                         "transporterData",
-                        Map.of("transportKindId", kind(), "licenses", List.of()));
+                        Map.of("transportKindId", kind(), "name", "Test Carrier", "licenses", List.of()));
         expect(403, post("/registration-requests", member.token(), draft));
         String permissions =
                 "/transporter-organizations/"
@@ -430,26 +388,7 @@ class BackendIntegrationTest {
                         .asText());
         String membersPath = "/transporter-organizations/" + organization + "/members";
         expect(403, get(membersPath, member.token()));
-        var newcomer = organizationAccount();
-        UUID join =
-                id(
-                        expect(
-                                201,
-                                post(
-                                        "/organization-memberships",
-                                        newcomer.token(),
-                                        Map.of("organizationId", organization))),
-                        "id");
-        expect(200, get("/organization-requests/" + join, member.token()));
-        var pending = expect(200, get("/organization-requests?type=2&status=1", member.token()));
-        assertEquals(join, id(pending.get(0), "id"));
-        expect(
-                202,
-                post(
-                        "/organization-requests/" + join + "/decision",
-                        member.token(),
-                        Map.of("approved", true)));
-        organizations.handleJob("blm_organization_membership_approve", command(join));
+        var newcomer = createOrganizationMember(organization, member);
         String target = membersPath + "/" + newcomer.id();
         expect(403, send("PUT", target + "/permissions", member.token(), delegation));
         expect(403, send("PUT", target + "/representative", member.token(), null));
@@ -517,6 +456,35 @@ class BackendIntegrationTest {
     }
 
     @Test
+    void certificateNumberDistinguishesCarriersOfSameKindAndRejectsNormalizedDuplicates()
+            throws Exception {
+        var admin = account(true);
+        var owner = organizationAccount();
+        UUID organization = connect(owner, admin);
+        UUID transportKind = catalogKind("Автобус");
+        String inn = expect(200, get("/transporter-organizations/" + organization, owner.token()))
+                .path("inn").asText();
+
+        UUID first = submit(1, owner, organization, null, transportKind, "Северный   экспресс");
+        finalizeDecision(first, admin, 1, "blm_apply_initial_registration");
+        UUID second = submit(1, owner, organization, null, transportKind, "Городские линии");
+        finalizeDecision(second, admin, 1, "blm_apply_initial_registration");
+
+        UUID firstCarrier = id(expect(200, get(carrierPath(first), owner.token())), "transporterId");
+        UUID secondCarrier = id(expect(200, get(carrierPath(second), owner.token())), "transporterId");
+        assertEquals("РФ." + inn + ".СЕВЕРНЫЙ_ЭКСПРЕСС.АВТОБУС",
+                history(firstCarrier, owner).get(0).path("certificateNumber").asText());
+        assertEquals("РФ." + inn + ".ГОРОДСКИЕ_ЛИНИИ.АВТОБУС",
+                history(secondCarrier, owner).get(0).path("certificateNumber").asText());
+
+        UUID duplicate = submit(1, owner, organization, null, transportKind, "северный экспресс");
+        claim(duplicate, admin);
+        int revision = decision(duplicate, admin, 1);
+        expect(409, post(carrierPath(duplicate) + "/approve", admin.token(), Map.of("revision", revision)));
+        assertEquals(6, expect(200, get(carrierPath(duplicate), owner.token())).path("status").asInt());
+    }
+
+    @Test
     void amendmentCreatesNewLicenseRecordsAndKeepsOldSnapshotReadable() throws Exception {
         var admin = account(true);
         var owner = organizationAccount();
@@ -535,6 +503,15 @@ class BackendIntegrationTest {
         var prior = snapshot(transporter, versions.get(1), owner);
         assertEquals(secondKind, id(current, "transportKindId"));
         assertEquals(firstKind, id(prior, "transportKindId"));
+        var latestNumber = versions.get(0).path("certificateNumber").asText();
+        var archivedNumber = versions.get(1).path("certificateNumber").asText();
+        assertTrue(latestNumber.matches("РФ\\.\\d{10}\\.TEST_CARRIER\\..+"));
+        assertNotEquals(archivedNumber, latestNumber);
+        var certificates = "/registration-certificates?search=" + latestNumber.substring(3, 13);
+        assertEquals(transporter, id(expect(200, get(certificates, owner.token())).get(0), "transporterId"));
+        assertEquals(transporter, id(expect(200, get(certificates, admin.token())).get(0), "transporterId"));
+        assertTrue(expect(200, get(certificates, organizationAccount().token())).isEmpty());
+
         assertEquals(
                 current.get("licenses").get(0).path("licenseNumber"),
                 prior.get("licenses").get(0).path("licenseNumber"));
@@ -547,7 +524,7 @@ class BackendIntegrationTest {
 
     @ParameterizedTest
     @ValueSource(ints = {3, 4})
-    void bothCancellationProcessesRevokeTheOldCertificateVersionAndKeepHistory(int type)
+    void bothCancellationProcessesRevokeTheCertificateVersionsAndKeepHistory(int type)
             throws Exception {
         var admin = account(true);
         var owner = organizationAccount();
@@ -576,6 +553,7 @@ class BackendIntegrationTest {
         assertEquals(2, certificate.path("status").asInt());
         var versions = history(transporter, owner);
         assertEquals(2, versions.size());
+        assertEquals(3, versions.get(0).path("status").asInt());
         assertEquals(3, versions.get(1).path("status").asInt());
         assertEquals(id(versions.get(0), "id"), id(certificate, "currentVersionId"));
         assertNotEquals(
@@ -633,7 +611,7 @@ class BackendIntegrationTest {
                 trip,
                 id(expect(200, get(search + "&maxPrice=100", passenger.token())).get(0), "id"));
         assertTrue(expect(200, get(search + "&maxPrice=90", passenger.token())).isEmpty());
-        expect(201, post("/tickets", passenger.token(), Map.of("tripId", trip)));
+        expect(201, post("/tickets", passenger.token(), Map.of("tripId", trip, "seatCode", "A1")));
         assertTrue(expect(200, get(search, passenger.token())).isEmpty());
         assertEquals(1, expect(200, get("/tickets?tripId=" + trip, passenger.token())).size());
     }
@@ -643,7 +621,7 @@ class BackendIntegrationTest {
         var passenger = account(false);
         UUID trip = scheduledTrip();
         UUID ticket =
-                id(expect(201, post("/tickets", passenger.token(), Map.of("tripId", trip))), "id");
+                id(expect(201, post("/tickets", passenger.token(), Map.of("tripId", trip, "seatCode", "A1"))), "id");
         db.sql(
                         """
                 UPDATE trip SET departure_at = timezone('UTC', now()) - interval '1 hour',
@@ -651,7 +629,7 @@ class BackendIntegrationTest {
                 """)
                 .param("trip", trip)
                 .update();
-        expect(409, post("/tickets", passenger.token(), Map.of("tripId", trip)));
+        expect(409, post("/tickets", passenger.token(), Map.of("tripId", trip, "seatCode", "A1")));
         expect(409, post("/tickets/" + ticket + "/cancel", passenger.token(), null));
         assertEquals(
                 1,
@@ -755,14 +733,14 @@ class BackendIntegrationTest {
         assertTrue(publicTrip.hasNonNull("carrierName"));
         expect(200, get("/trips?bookableOnly=true", null));
         expect(401, get("/tickets", null));
-        UUID ticket = id(expect(201, post("/tickets", passenger.token(), Map.of("tripId", trip))), "id");
+        UUID ticket = id(expect(201, post("/tickets", passenger.token(), Map.of("tripId", trip, "seatCode", "A1"))), "id");
         assertEquals("PASSENGER", expect(200, get("/session", passenger.token())).path("accountType").asText());
         assertEquals("PORTAL_STAFF", expect(200, get("/session", administrator.token())).path("accountType").asText());
         assertEquals("ORGANIZATION", expect(200, get("/session", employee.token())).path("accountType").asText());
         for (var account : List.of(administrator, employee)) {
             expect(403, get("/tickets", account.token()));
             expect(403, get("/tickets/" + ticket, account.token()));
-            expect(403, post("/tickets", account.token(), Map.of("tripId", trip)));
+            expect(403, post("/tickets", account.token(), Map.of("tripId", trip, "seatCode", "A1")));
             expect(403, post("/tickets/" + ticket + "/cancel", account.token(), null));
         }
         expect(403, post("/organization-registrations", passenger.token(), organizationForm()));
@@ -776,12 +754,12 @@ class BackendIntegrationTest {
         UUID firstTrip = scheduledTrip();
         UUID secondTrip = scheduledTrip();
         UUID firstTicket =
-                id(expect(201, post("/tickets", first.token(), Map.of("tripId", firstTrip))), "id");
+                id(expect(201, post("/tickets", first.token(), Map.of("tripId", firstTrip, "seatCode", "A1"))), "id");
         UUID otherTicket =
                 id(
-                        expect(201, post("/tickets", second.token(), Map.of("tripId", secondTrip))),
+                        expect(201, post("/tickets", second.token(), Map.of("tripId", secondTrip, "seatCode", "A1"))),
                         "id");
-        expect(201, post("/tickets", first.token(), Map.of("tripId", scheduledTrip())));
+        expect(201, post("/tickets", first.token(), Map.of("tripId", scheduledTrip(), "seatCode", "A1")));
 
         var filtered = expect(200, get("/tickets?tripId=" + firstTrip, first.token()));
         assertEquals(1, filtered.size());
@@ -792,49 +770,12 @@ class BackendIntegrationTest {
     }
 
     @Test
-    void concurrentAutomaticBookingAssignsEachAvailableSeatOnlyOnce() throws Exception {
-        var passengers = List.of(account(false), account(false), account(false));
+    void bookingRequiresAnExplicitSeat() throws Exception {
+        var passenger = account(false);
         UUID trip = scheduledTrip();
-        db.sql("INSERT INTO trip_seat (trip_id, seat_code) VALUES (:trip, 'A2')")
-                .param("trip", trip)
-                .update();
-        var barrier = new CyclicBarrier(passengers.size());
-        var executor = Executors.newFixedThreadPool(passengers.size());
-        try {
-            var bookings =
-                    passengers.stream()
-                            .map(
-                                    passenger ->
-                                            executor.submit(
-                                                    () -> {
-                                                        barrier.await(5, TimeUnit.SECONDS);
-                                                        return post(
-                                                                "/tickets",
-                                                                passenger.token(),
-                                                                Map.of("tripId", trip));
-                                                    }))
-                            .toList();
-            var responses = new ArrayList<HttpResponse<String>>();
-            for (var booking : bookings) {
-                responses.add(booking.get(15, TimeUnit.SECONDS));
-            }
-            assertEquals(
-                    List.of(201, 201, 409),
-                    responses.stream().map(HttpResponse::statusCode).sorted().toList());
-            assertEquals(
-                    List.of("A1", "A2"),
-                    responses.stream()
-                            .filter(response -> response.statusCode() == 201)
-                            .map(
-                                    response ->
-                                            json.readTree(response.body())
-                                                    .path("seatCode")
-                                                    .asText())
-                            .sorted()
-                            .toList());
-        } finally {
-            executor.shutdownNow();
-        }
+        expect(400, post("/tickets", passenger.token(), Map.of("tripId", trip)));
+        expect(400, post("/tickets", passenger.token(), Map.of("tripId", trip, "seatCode", " ")));
+        expect(201, post("/tickets", passenger.token(), Map.of("tripId", trip, "seatCode", "A1")));
     }
 
     @Test
@@ -920,28 +861,10 @@ class BackendIntegrationTest {
                         departure.toString(),
                         "arrivalAt",
                         departure.plusMinutes(59).plusSeconds(1).toString(),
-                        "basePrice",
-                        new BigDecimal("40.25"),
-                        "seatCodes",
-                        List.of("A1", "A2"));
+                        "seats",
+                        List.of(seat("A1", "40.25"), seat("A2", "75.00")));
         expect(403, post("/trips", passenger.token(), trip));
-        var member = organizationAccount();
-        UUID join =
-                id(
-                        expect(
-                                201,
-                                post(
-                                        "/organization-memberships",
-                                        member.token(),
-                                        Map.of("organizationId", organization))),
-                        "id");
-        expect(
-                202,
-                post(
-                        "/organization-requests/" + join + "/decision",
-                        owner.token(),
-                        Map.of("approved", true)));
-        organizations.handleJob("blm_organization_membership_approve", command(join));
+        var member = createOrganizationMember(organization, owner);
         String permissionsPath =
                 "/transporter-organizations/"
                         + organization
@@ -972,11 +895,11 @@ class BackendIntegrationTest {
         expect(403, post("/trips", member.token(), trip));
 
         var duplicateSeats = new java.util.HashMap<String, Object>(trip);
-        duplicateSeats.put("seatCodes", List.of("A1", " A1 "));
+        duplicateSeats.put("seats", List.of(seat("A1", "1.00"), seat(" A1 ", "2.00")));
         expect(400, post("/trips", owner.token(), duplicateSeats));
-        duplicateSeats.put("seatCodes", List.of("A1", "A1"));
+        duplicateSeats.put("seats", List.of(seat("A1", "1.00"), seat("A1", "2.00")));
         expect(400, post("/trips", owner.token(), duplicateSeats));
-        duplicateSeats.put("seatCodes", java.util.Arrays.asList("A1", null));
+        duplicateSeats.put("seats", java.util.Arrays.asList(seat("A1", "1.00"), null));
         expect(400, post("/trips", owner.token(), duplicateSeats));
         var invalidPoints = new java.util.HashMap<String, Object>(trip);
         var airplane = catalogKind("Самолёт");
@@ -1018,6 +941,9 @@ class BackendIntegrationTest {
                                 .get(0),
                         "id"));
         assertEquals(2, expect(200, get("/trips/" + tripId + "/seats", passenger.token())).size());
+        var byPoints = "/trips?routeId=" + route + "&departurePointId=" + origin + "&destinationPointId=";
+        assertEquals(tripId, id(expect(200, get(byPoints + destination, null)).get(0), "id"));
+        assertTrue(expect(200, get(byPoints + origin, null)).isEmpty());
         var ticket =
                 expect(
                         201,
@@ -1026,7 +952,16 @@ class BackendIntegrationTest {
                                 passenger.token(),
                                 Map.of("tripId", tripId, "seatCode", "A2")));
         assertEquals("A2", ticket.path("seatCode").asText());
-        assertEquals(new BigDecimal("40.25"), ticket.path("price").decimalValue().setScale(2));
+        assertEquals(new BigDecimal("75.00"), ticket.path("price").decimalValue().setScale(2));
+        assertFalse(ticket.has("ticketNumber"));
+        assertTrue(expect(200, get("/trips?routeId=" + route
+                + "&minPrice=70&maxPrice=80&bookableOnly=true", null)).isEmpty());
+        assertEquals(1, expect(200, get("/trips?routeId=" + route
+                + "&minPrice=40&maxPrice=41&bookableOnly=true", null)).size());
+        var amendment = submit(2, owner, organization, transporter, transportKind);
+        finalizeDecision(amendment, admin, 1, "blm_apply_registration_amendment");
+        assertTrue(expect(200, get("/trips?routeId=" + route, null)).isEmpty());
+        assertTrue(expect(200, get("/tickets?tripId=" + tripId, passenger.token())).isEmpty());
     }
 
     @Test
@@ -1106,6 +1041,12 @@ class BackendIntegrationTest {
     private UUID submit(
             int type, Account submitter, UUID organization, UUID transporter, UUID transportKind)
             throws Exception {
+        return submit(type, submitter, organization, transporter, transportKind, "Test Carrier");
+    }
+
+    private UUID submit(
+            int type, Account submitter, UUID organization, UUID transporter, UUID transportKind, String name)
+            throws Exception {
         var form =
                 new java.util.HashMap<String, Object>(
                         Map.of("type", type, "organizationId", organization));
@@ -1125,7 +1066,7 @@ class BackendIntegrationTest {
                             "Test authority");
             form.put(
                     "transporterData",
-                    Map.of("transportKindId", transportKind, "licenses", List.of(license)));
+                    Map.of("transportKindId", transportKind, "name", name, "licenses", List.of(license)));
         }
         UUID request =
                 id(expect(201, post("/registration-requests", submitter.token(), form)), "id");
@@ -1197,6 +1138,25 @@ class BackendIntegrationTest {
 
     private static String carrierPath(UUID request) {
         return "/registration-requests/" + request;
+    }
+
+    private static Map<String, Object> seat(String code, String price) {
+        return Map.of("seatCode", code, "price", new BigDecimal(price));
+    }
+
+    private Map<String, String> employeeCredentials() {
+        String username = "employee-" + UUID.randomUUID();
+        return Map.of("username", username, "email", username + "@example.test",
+                "fullName", "Integration Employee", "password", PASSWORD);
+    }
+
+    private Account createOrganizationMember(UUID organization, Account creator) throws Exception {
+        var credentials = employeeCredentials();
+        var person = expect(201, post("/transporter-organizations/" + organization + "/members",
+                creator.token(), credentials));
+        var session = expect(200, post("/auth/token", null,
+                Map.of("username", credentials.get("username"), "password", PASSWORD)));
+        return new Account(id(person, "id"), session.path("token").asText());
     }
 
     private Account account(boolean admin) throws Exception {
@@ -1294,8 +1254,8 @@ class BackendIntegrationTest {
                 .update();
         db.sql(
                         """
-                INSERT INTO transporter (id, organization_id, transport_kind_id, status, created_at)
-                VALUES (:id, :org, :kind, 1, :now)
+                INSERT INTO transporter (id, organization_id, transport_kind_id, status, created_at, name)
+                VALUES (:id, :org, :kind, 1, :now, 'Integration Transport')
                 """)
                 .param("id", carrier)
                 .param("org", organization)
@@ -1318,7 +1278,7 @@ class BackendIntegrationTest {
                 .param("departure", now.plusDays(1))
                 .param("arrival", now.plusDays(1).plusHours(1))
                 .update();
-        db.sql("INSERT INTO trip_seat (trip_id, seat_code) VALUES (:trip, 'A1')")
+        db.sql("INSERT INTO trip_seat (trip_id, seat_code, price) VALUES (:trip, 'A1', 99.90)")
                 .param("trip", trip)
                 .update();
         return trip;

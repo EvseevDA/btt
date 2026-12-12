@@ -81,11 +81,21 @@ ROUTES = {
 }
 
 PASSENGERS = (("1", "Алиса Тихонова"), ("2", "Никита Фомин"), ("3", "Софья Лазарева"))
+TRANSLITERATION = str.maketrans(dict(zip(
+    "абвгдеёжзийклмнопрстуфхцчшщъыьэюя",
+    ("a", "b", "v", "g", "d", "e", "e", "zh", "z", "i", "i", "k", "l", "m", "n", "o", "p",
+     "r", "s", "t", "u", "f", "kh", "ts", "ch", "sh", "shch", "", "y", "", "e", "yu", "ya"),
+)))
 SCRIPT_DIR = Path(__file__).resolve().parent
 
 
 class SeedError(Exception):
     pass
+
+
+def demo_username(full_name):
+    first_name, *_, surname = full_name.lower().translate(TRANSLITERATION).split()
+    return first_name[0] + "." + surname
 
 
 class ApiError(SeedError):
@@ -213,8 +223,8 @@ class Seed:
     def credentials(self, key, full_name, role, rights):
         accounts = self.state["accounts"]
         if key not in accounts:
-            username = f"demo-{self.state['batch']}-{key.replace('_', '-')}"
-            accounts[key] = {"username": username, "email": username + "@example.test",
+            email = f"demo-{self.state['batch']}-{key.replace('_', '-')}@example.test"
+            accounts[key] = {"username": demo_username(full_name), "email": email,
                              "fullName": full_name, "password": "Btt-" + secrets.token_urlsafe(12)}
             self.save()
         accounts[key]["role"] = role

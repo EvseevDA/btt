@@ -82,12 +82,11 @@ docker compose -f btt-domain-logic-module/docker-compose/docker-compose.camunda.
 
 ## Развёртывание на Beget с PostgreSQL на VPS
 
-Для стенда подойдёт VPS с Ubuntu 24.04, публичным IPv4 и SSH-ключом. Начальная
-конфигурация для сборки на сервере и небольшой нагрузки — 4 vCPU, 8 ГБ ОЗУ и
-60 ГБ диска. Создайте A-запись домена или поддомена на IPv4 VPS. Откройте
-TCP-порты 80 и 443 для сайта и оставьте доступ по SSH. Установите Docker Engine
+Для стенда на двух пользователей начните с VPS на Ubuntu 24.04 с 2 vCPU, 6 ГБ ОЗУ,
+30 ГБ диска, публичным IPv4 и SSH-ключом. Портал будет доступен по публичному IP.
+Откройте TCP-порты 80 и 443 для сайта и оставьте доступ по SSH. Установите Docker Engine
 28 или новее из официального репозитория и проверьте, что `docker compose version`
-выводит версию 2.24.4 или новее. [VPS Beget](https://beget.com/ru/kb/manual/virtual-servers) · [DNS Beget](https://beget.com/ru/kb/manual/dns) · [Docker Engine для Ubuntu](https://docs.docker.com/engine/install/ubuntu/) · [Публикация портов Docker](https://docs.docker.com/engine/network/port-publishing/)
+выводит версию 2.24.4 или новее. [VPS Beget](https://beget.com/ru/kb/manual/virtual-servers) · [Docker Engine для Ubuntu](https://docs.docker.com/engine/install/ubuntu/) · [Публикация портов Docker](https://docs.docker.com/engine/network/port-publishing/)
 
 ### PostgreSQL и параметры Linux
 
@@ -136,7 +135,8 @@ chmod 600 .env
 nano .env
 ```
 
-- `BTT_DOMAIN` — DNS-имя сайта без `https://` и пути.
+- `BTT_PUBLIC_IP` — публичный IPv4 VPS, например `203.0.113.10`. Укажите
+  только IP. В существующем `.env` замените `BTT_DOMAIN` на `BTT_PUBLIC_IP`.
 - `BTT_DB_USER` и `BTT_DB_PASSWORD` — владелец и пароль созданной базы. Если
   изменили стандартный порт PostgreSQL, задайте `BTT_DB_PORT`.
 - `BTT_ADMIN_USERNAME`, `BTT_ADMIN_EMAIL` и `BTT_ADMIN_PASSWORD` — первый
@@ -157,13 +157,18 @@ docker compose --env-file .env -f docker-compose.vps.yaml logs --tail=100 app ze
 ```
 
 Flyway применит миграции, создаст схему и заполнит системные справочники.
-Приложение создаст первого администратора и развернёт BPMN в Zeebe. Пассажиры,
-организации, рейсы и заявки появятся после работы с порталом. Скрипт
-`seed_demo.py` запускайте только для стенда с демонстрационными данными.
+Приложение создаст первого администратора и развернёт BPMN в Zeebe.
 
-Откройте `https://<ваш-домен>` и войдите под первым администратором. Caddy
-выпустит HTTPS-сертификат после того, как домен начнёт указывать на сервер и
-порты 80 и 443 станут доступны. [Автоматический HTTPS в Caddy](https://caddyserver.com/docs/automatic-https)
+Caddy запрашивает у Let's Encrypt сертификат для IP, действующий 160 часов,
+и продлевает его автоматически. Для выпуска и продления порты 80 и 443 должны
+быть доступны извне. `up --wait` дожидается старта контейнера Caddy, а выпуск
+первого сертификата завершается отдельно. Откройте `https://<публичный-IP>` и
+войдите под первым администратором. Статус выпуска виден в логах `caddy`.
+[Сертификаты Let's Encrypt для IP](https://letsencrypt.org/2026/01/15/6day-and-ip-general-availability) · [Автоматический HTTPS в Caddy](https://caddyserver.com/docs/automatic-https)
+
+Для наполнения стенда демоданными запустите на VPS из корня `btt`
+`python3 scripts/seed_demo.py`. Введите пароль первого администратора из `.env`.
+Если его логин отличается от `admin`, укажите его через `--admin`.
 
 Для Operate запустите на своём компьютере SSH-туннель, затем откройте
 `http://127.0.0.1:18088/operate` и войдите с реквизитами из `.env`.

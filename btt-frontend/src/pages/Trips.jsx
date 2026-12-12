@@ -273,6 +273,11 @@ function TicketCard({ ticket, trip, label, api, reload }) {
     <div><h3>{label.route}</h3>
       <p>{dateTime(trip.departureAt)} · Место {ticket.seatCode || '—'} · {money(ticket.price)}</p>
       <Status error={action.error} />
+      {canCancel && !confirm && <div className="ticket-confirm">
+        <div className="actions">
+          <button className="secondary" onClick={() => setConfirm(true)}>Отменить билет</button>
+        </div>
+      </div>}
       {confirm && <div className="ticket-confirm">
         <p>Отменить билет?</p>
         <div className="actions">
@@ -286,7 +291,6 @@ function TicketCard({ ticket, trip, label, api, reload }) {
     </div>
     <div className="trip-card-action"><Badge tone={ticket.status === 1 ? 'green' : ''}>
       {ticket.status === 1 ? 'Забронирован' : 'Отменён'}</Badge>
-      {canCancel && !confirm && <button className="secondary" onClick={() => setConfirm(true)}>Отменить билет</button>}
     </div>
   </article>
 }

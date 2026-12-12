@@ -243,6 +243,7 @@ function RegistrationContent({ api, item, session, kinds, queued, action, operat
   const canDecide = session.permissions.includes(rights + 'decide')
   const canAssign = canDecide && session.permissions.includes(rights + 'assign')
   const canApprove = session.permissions.includes(rights + 'approve')
+    && (!decision?.approver || decision.approver.id === session.account.id)
 
   return <>
     <PageTitle title={item.requestNumber}>{serviceNames[item.type]} · {item.organizationName} · {dateTime(item.createdAt)}</PageTitle>
@@ -253,6 +254,7 @@ function RegistrationContent({ api, item, session, kinds, queued, action, operat
       {item.transporterId && <a href={`#/certificates/${item.transporterId}`}>Удостоверение и история перевозчика</a>}
       {canShowDecision && <Resource value={decisionResource}>{current => <div><h2 className="registration-number">Решение № {current.decisionNumber}</h2>
         <p className="muted">Редакция {current.revision}</p>
+        {current.approver && <p>Согласующий: {current.approver.fullName}</p>}
         <p>{current.type === 1 ? 'Одобрить' : 'Отказать'}</p>
         {current.comment && <p>Комментарий: {current.comment}</p>}
         {current.changeDescription && <p>Изменения: {current.changeDescription}</p>}
@@ -272,7 +274,8 @@ function RegistrationContent({ api, item, session, kinds, queued, action, operat
       busy={action.busy} submit={executorId => operate('/assign-executor', { executorId })} />}
     {!pending && canDecide && item.executorId === session.account.id && [2, 7].includes(item.status)
       && !decisionResource.loading && !decisionResource.error &&
-      <IssueDecision key={decision?.revision || 0} type={item.type} initial={decision} busy={action.busy} submit={form => operate('/decision', form)} />}
+      <IssueDecision key={decision?.revision || 0} api={api} path={path} type={item.type}
+        initial={decision} busy={action.busy} submit={form => operate('/decision', form)} />}
     {!pending && canApprove && item.status === 6 && decision && <ReviewDecision busy={action.busy} revision={decision.revision} submit={operate} />}
   </>
 }
@@ -293,13 +296,19 @@ function Assignment({ api, permission, session, busy, submit }) {
   </section>
 }
 
-function IssueDecision({ type, initial, busy, submit }) {
+function IssueDecision({ api, path, type, initial, busy, submit }) {
   const [result, setResult] = useState(String(initial?.type || 1))
+  const [approver, setApprover] = useState(initial?.approver?.id || '')
+  const load = useCallback(signal => api(path + '/approvers', { signal }), [api, path])
+  const candidates = useResource(load)
+  const available = candidates.data?.some(candidate => candidate.id === approver)
   return <section className="panel section">
     <h2>Проект решения</h2>
     <form className="stack" onSubmit={event => {
       const { comment, changeDescription } = values(event)
-      submit({ type: Number(result), comment: comment.trim(), ...(changeDescription && { changeDescription: changeDescription.trim() }) })
+      if (!available) return
+      submit({ type: Number(result), approverId: approver, comment: comment.trim(),
+        ...(changeDescription && { changeDescription: changeDescription.trim() }) })
     }}>
       <SelectField label="Предлагаемое решение" value={result} onChange={setResult} required
         options={[{ value: '1', label: 'Одобрить' }, { value: '2', label: 'Отказать' }]} />
@@ -307,7 +316,12 @@ function IssueDecision({ type, initial, busy, submit }) {
       {type === 2 && result === '1' && <Field label="Описание изменений">
         <textarea name="changeDescription" defaultValue={initial?.changeDescription || ''} maxLength={2048} />
       </Field>}
-      <button disabled={busy}>Передать на согласование</button>
+      <Resource value={candidates}>{people => people.length
+        ? <SelectField label="Согласующий" value={available ? approver : ''} onChange={setApprover} required
+          placeholder="Выберите сотрудника"
+          options={people.map(person => ({ value: person.id, label: person.fullName }))} />
+        : <p className="muted">Нет сотрудников с правом согласования этой услуги.</p>}</Resource>
+      <button disabled={busy || !available}>Передать на согласование</button>
     </form>
   </section>
 }

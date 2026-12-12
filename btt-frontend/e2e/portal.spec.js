@@ -63,10 +63,17 @@ async function submitDraft(page) {
   return hash
 }
 
+async function selectApprover(page, fullName) {
+  await page.getByRole('combobox', { name: 'Согласующий', exact: true }).fill(fullName)
+  await page.getByRole('option', { name: fullName, exact: true }).click()
+}
+
 async function approveAsAdmin(page, hash, changeDescription) {
   await open(page, hash)
   await named(page, 'Взять в работу').click()
   if (changeDescription) await page.getByLabel('Описание изменений').fill(changeDescription)
+  const adminName = await page.locator('.account span').innerText()
+  await selectApprover(page, adminName)
   await named(page, 'Передать на согласование').click()
   await named(page, 'Согласовать решение').click()
   await expect(status(page, 'Одобрено')).toBeVisible()
@@ -184,6 +191,8 @@ test('registration, delegated carrier operations and passenger booking through t
     await expectTabs(executor, ['Найти рейс', 'Регистрационные удостоверения', 'Администрация'])
     await expectForbiddenTab(executor, 'organizations')
     await open(executor, registration)
+    await expect(named(executor, 'Передать на согласование')).toBeDisabled()
+    await selectApprover(executor, await admin.locator('.account span').innerText())
     await named(executor, 'Передать на согласование').click()
     await expect(status(executor, 'На согласовании')).toBeVisible()
     await named(admin, 'Вернуть на доработку').click()

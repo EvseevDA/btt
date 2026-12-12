@@ -894,7 +894,7 @@ paths:
       - Registration
       operationId: issueRegistrationDecision
       summary: Вынести решение по заявлению
-      description: Исполнитель передаёт решение на согласование. При доработке создаётся новая редакция решения.
+      description: Исполнитель назначает согласующего и передаёт ему решение. При доработке создаётся новая редакция решения.
       parameters:
       - name: requestId
         in: path
@@ -1312,6 +1312,28 @@ paths:
           "$ref": "#/components/responses/Conflict"
         '501':
           "$ref": "#/components/responses/NotImplemented"
+  "/api/v1/registration-requests/{requestId}/approvers":
+    get:
+      tags: [Registration]
+      operationId: listRegistrationApprovers
+      summary: Согласующие, доступные назначенному исполнителю
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Сотрудники с правом согласования этого вида заявлений
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/AccountSummary'}
+        '403':
+          description: Доступно назначенному исполнителю
+        '409':
+          $ref: '#/components/responses/Conflict'
   "/api/v1/registration-requests/{requestId}/approve":
     post:
       tags: [Registration]
@@ -2128,6 +2150,8 @@ components:
           maxLength: 400
           description: Номер заявления, по которому вынесено решение.
         revision: {type: integer, minimum: 1}
+        approver:
+          $ref: '#/components/schemas/AccountSummary'
         approvedById: {type: string, format: uuid}
         returnReason: {type: string}
         id:
@@ -2279,7 +2303,9 @@ components:
       type: object
       required:
       - type
+      - approverId
       properties:
+        approverId: {type: string, format: uuid, description: Назначенный согласующий}
         type:
           type: integer
           format: int32

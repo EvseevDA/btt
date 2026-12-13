@@ -118,11 +118,10 @@ sudo sysctl --system
 
 ### Конфигурация и запуск
 
-Клонируйте ветку с серверной конфигурацией на VPS. Для этой версии используйте
-`BTT-33` после публикации ветки на GitHub.
+Клонируйте `main` на VPS.
 
 ```bash
-git clone --branch BTT-33 --single-branch https://github.com/EvseevDA/btt.git ~/btt
+git clone --branch main --single-branch https://github.com/EvseevDA/btt.git ~/btt
 cd ~/btt
 ```
 
@@ -181,7 +180,22 @@ Caddy запрашивает у Let's Encrypt сертификат для IP, д
 Публичный адрес `8443` обслуживает Operate, его вход и используемый им REST API.
 [Аутентификация в Camunda](https://docs.camunda.io/docs/8.8/apis-tools/orchestration-cluster-api-rest/orchestration-cluster-api-rest-authentication/)
 
-После обновления уже запущенного стека перечитайте конфигурацию Caddy.
+### Обновление приложения на VPS
+
+Чтобы впервые получить скрипт после его слияния в `main`, запустите на VPS:
+
+```bash
+cd ~/btt && git pull --ff-only origin main && ./scripts/update-vps.sh
+```
+
+При следующих обновлениях достаточно `~/btt/scripts/update-vps.sh`. Скрипт
+проверяет рабочую копию, обновляет `main` из GitHub, пересобирает и запускает
+только `app` с существующим `.env`. Camunda, Elasticsearch, Caddy и PostgreSQL
+продолжают работать. При запуске `app` Flyway применяет новые миграции, если они
+вошли в обновление. [Параметры запуска Docker Compose](https://docs.docker.com/reference/cli/docker/compose/up/)
+
+Если отдельно обновляете конфигурацию Caddy, перечитайте её из папки
+`btt-domain-logic-module/docker-compose`.
 
 ```bash
 docker compose --env-file .env -f docker-compose.vps.yaml exec -T caddy \

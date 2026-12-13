@@ -1,5 +1,11 @@
 package com.github.evseevda.domainlogicmodule.registration.service;
 
+import static com.github.evseevda.domainlogicmodule.registration.request.domain.TransporterRequestStatus.AWAITING_APPROVAL;
+import static com.github.evseevda.domainlogicmodule.registration.request.domain.TransporterRequestStatus.REVISION_REQUIRED;
+import static com.github.evseevda.domainlogicmodule.registration.request.domain.TransporterRequestStatus.SUBMITTED;
+import static com.github.evseevda.domainlogicmodule.registration.request.domain.TransporterRequestStatus.UNDER_REVIEW;
+import static com.github.evseevda.domainlogicmodule.registration.request.domain.TransporterRequestType.CANCELLATION_BY_PORTAL_ADMINISTRATION;
+import static com.github.evseevda.domainlogicmodule.registration.request.domain.TransporterRequestType.CANCELLATION_BY_TRANSPORTER;
 import static com.github.evseevda.domainlogicmodule.workflow.BpmnEventNames.REGISTRATION_DECISION_APPROVED;
 import static com.github.evseevda.domainlogicmodule.workflow.BpmnEventNames.REGISTRATION_DECISION_RETURNED;
 import static com.github.evseevda.domainlogicmodule.workflow.BpmnEventNames.REGISTRATION_DECISION_SUBMITTED;
@@ -26,6 +32,8 @@ import com.github.evseevda.domainlogicmodule.organization.domain.OrganizationPer
 import com.github.evseevda.domainlogicmodule.organization.repository.OrganizationMembershipRepository;
 import com.github.evseevda.domainlogicmodule.registration.repository.RegistrationRequestRepository.RegistrationRequestProjection;
 import com.github.evseevda.domainlogicmodule.registration.repository.RegistrationRequestRepository;
+import com.github.evseevda.domainlogicmodule.registration.request.domain.TransporterRequestStatus;
+import com.github.evseevda.domainlogicmodule.registration.request.domain.TransporterRequestType;
 import com.github.evseevda.domainlogicmodule.workflow.BpmnEventNames;
 import com.github.evseevda.domainlogicmodule.workflow.WorkflowCommands;
 import com.github.evseevda.domainlogicmodule.workflow.WorkflowJobHandler;
@@ -44,6 +52,11 @@ import tools.jackson.databind.JsonNode;
 @Service
 @Profile("!mock-api")
 public class RegistrationRequestService implements WorkflowJobHandler {
+
+    private static final List<TransporterRequestStatus> ACTIVE_STATUSES =
+            List.of(SUBMITTED, UNDER_REVIEW, AWAITING_APPROVAL, REVISION_REQUIRED);
+    private static final List<TransporterRequestType> CANCELLATION_TYPES =
+            List.of(CANCELLATION_BY_TRANSPORTER, CANCELLATION_BY_PORTAL_ADMINISTRATION);
 
     private final RegistrationRequestRepository repository;
     private final AccountRepository accounts;
@@ -104,6 +117,10 @@ public class RegistrationRequestService implements WorkflowJobHandler {
             if (current.status() != 1) {
                 conflict("Перевозчик не зарегистрирован");
             }
+            if (isCancellation(type)) {
+                repository.lockTransporterById(transporter);
+                requireNoActiveCancellation(transporter);
+            }
             source = snapshots.getCurrentTransporterVersionId(transporter);
             if (type == 2) {
                 data = snapshots.validateAndSerializeTransporterSnapshot(form.getTransporterData());
@@ -133,12 +150,15 @@ public class RegistrationRequestService implements WorkflowJobHandler {
         UUID transporter = request.dto().getTransporterId();
         if (transporter != null) {
             repository.lockTransporterById(transporter);
+            if (isCancellation(type)) {
+                requireNoActiveCancellation(transporter);
+            }
             if (!snapshots
                     .getCurrentTransporterVersionId(transporter)
                     .equals(request.dto().getSourceTransporterVersionId())) {
                 conflict("Исходная версия перевозчика изменилась");
             }
-            boolean occupied = repository.existsOpenRequestByTransporterId(transporter);
+            boolean occupied = repository.existsByTransporterIdAndStatusIn(transporter, ACTIVE_STATUSES);
             if (occupied) {
                 conflict("По перевозчику уже рассматривается заявление");
             }
@@ -146,6 +166,16 @@ public class RegistrationRequestService implements WorkflowJobHandler {
         repository.markSubmitted(requestId);
         workflow.enqueueProcessStart(requestId, getProcessId(type));
         return getRegistrationRequestById(requestId, false).dto();
+    }
+
+    private static boolean isCancellation(int type) {
+        return CANCELLATION_TYPES.contains(TransporterRequestType.fromId(type));
+    }
+
+    private void requireNoActiveCancellation(UUID transporter) {
+        if (repository.existsByTransporterIdAndTypeInAndStatusIn(transporter, CANCELLATION_TYPES, ACTIVE_STATUSES)) {
+            conflict("По этому перевозчику уже есть активное заявление на отмену регистрации");
+        }
     }
 
     /** Ставит в очередь назначение исполнителя или взятие заявления в работу. */

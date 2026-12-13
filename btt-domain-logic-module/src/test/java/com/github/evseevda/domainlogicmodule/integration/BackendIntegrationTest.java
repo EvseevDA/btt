@@ -535,6 +535,81 @@ class BackendIntegrationTest {
         assertEquals(id(current.get("licenses").get(0), "id"), id(listed.get(0), "id"));
     }
 
+    @Test
+    void cancellationDraftsCanCoexistButOnlyOneCanBeSubmittedAtATime()
+            throws Exception {
+        var admin = account(true);
+        var owner = organizationAccount();
+        UUID organization = connect(owner, admin);
+        UUID transporter = registerCarrier(owner, admin, organization, kind());
+        var carrierForm = Map.of("type", 3, "transporterId", transporter);
+        var adminForm = Map.of("type", 4, "transporterId", transporter);
+        UUID carrierDraft = id(expect(201, post("/registration-requests", owner.token(), carrierForm)), "id");
+        UUID adminDraft = id(expect(201, post("/registration-requests", admin.token(), adminForm)), "id");
+        assertEquals(0, countProcessStarts(carrierDraft));
+        assertEquals(0, countProcessStarts(adminDraft));
+        var barrier = new CyclicBarrier(2);
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            var carrierSubmit = executor.submit(() -> {
+                barrier.await(5, TimeUnit.SECONDS);
+                return post(carrierPath(carrierDraft) + "/submit", owner.token(), null);
+            });
+            var adminSubmit = executor.submit(() -> {
+                barrier.await(5, TimeUnit.SECONDS);
+                return post(carrierPath(adminDraft) + "/submit", admin.token(), null);
+            });
+            var carrierResponse = carrierSubmit.get(15, TimeUnit.SECONDS);
+            var adminResponse = adminSubmit.get(15, TimeUnit.SECONDS);
+            assertEquals(List.of(200, 409), List.of(carrierResponse.statusCode(), adminResponse.statusCode())
+                    .stream().sorted().toList());
+            boolean carrierWon = carrierResponse.statusCode() == 200;
+            var conflict = expect(409, carrierWon ? adminResponse : carrierResponse);
+            assertEquals("По этому перевозчику уже есть активное заявление на отмену регистрации",
+                    conflict.path("message").asText());
+            var loser = carrierWon ? admin : owner;
+            UUID request = carrierWon ? carrierDraft : adminDraft;
+            UUID blockedDraft = carrierWon ? adminDraft : carrierDraft;
+            var otherForm = carrierWon ? adminForm : carrierForm;
+            assertEquals(1, countProcessStarts(request));
+            assertEquals(0, countProcessStarts(blockedDraft));
+            expect(409, post("/registration-requests", loser.token(), otherForm));
+
+            finalizeDecision(request, admin, 2, "blm_finalize_registration_refusal");
+            expect(201, post("/registration-requests", loser.token(), otherForm));
+            expect(200, post(carrierPath(blockedDraft) + "/submit", loser.token(), null));
+            assertEquals(1, countProcessStarts(blockedDraft));
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void cancellationBlocksOtherDraftsUntilWithdrawalIsApplied() throws Exception {
+        var admin = account(true);
+        var owner = organizationAccount();
+        UUID organization = connect(owner, admin);
+        UUID transporter = registerCarrier(owner, admin, organization, kind());
+        var carrierForm = Map.of("type", 3, "transporterId", transporter);
+        var adminForm = Map.of("type", 4, "transporterId", transporter);
+        UUID adminDraft = id(expect(201, post("/registration-requests", admin.token(), adminForm)), "id");
+        UUID request = submit(3, owner, organization, transporter, null);
+        expect(409, post("/registration-requests", owner.token(), carrierForm));
+        expect(409, post("/registration-requests", admin.token(), adminForm));
+        expect(202, post(carrierPath(request) + "/withdraw", owner.token(), null));
+        expect(409, post(carrierPath(adminDraft) + "/submit", admin.token(), null));
+        registrations.handleJob("blm_withdraw_registration_request", command(request));
+        expect(201, post("/registration-requests", owner.token(), carrierForm));
+        expect(200, post(carrierPath(adminDraft) + "/submit", admin.token(), null));
+    }
+
+    private int countProcessStarts(UUID requestId) {
+        return db.sql("SELECT count(*) FROM workflow_command WHERE request_id = :request AND process_id IS NOT NULL")
+                .param("request", requestId)
+                .query(Integer.class)
+                .single();
+    }
+
     @ParameterizedTest
     @ValueSource(ints = {3, 4})
     void bothCancellationProcessesRevokeTheCertificateVersionsAndKeepHistory(int type)

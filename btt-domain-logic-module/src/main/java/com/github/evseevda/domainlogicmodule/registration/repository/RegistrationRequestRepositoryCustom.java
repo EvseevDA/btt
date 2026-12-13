@@ -24,9 +24,6 @@ interface RegistrationRequestRepositoryCustom {
     /** Блокирует перевозчика на время проверки другой открытой заявки. */
     void lockTransporterById(UUID transporter);
 
-    /** Проверяет, рассматривается ли уже заявление по перевозчику. */
-    boolean existsOpenRequestByTransporterId(UUID transporter);
-
     /** Фиксирует подачу заявления. */
     void markSubmitted(UUID id);
 

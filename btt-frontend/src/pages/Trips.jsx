@@ -92,7 +92,7 @@ export function TripSearch({ api, kinds }) {
           {[['source', 'Откуда', 'departurePointId', form.destinationPointId],
             ['destination', 'Куда', 'destinationPointId', form.departurePointId]].map(([key, label, id, excluded]) =>
             <SearchPicker key={key} label={label} options={points.filter(point => point.value !== excluded)}
-              text={form[key]} onText={value => update(key, value)} loading={catalog.loading} paginated
+              text={form[key]} onText={value => update(key, value)} loading={catalog.loading}
               onSelect={value => {
                 setForm(current => {
                   const point = points.find(item => item.value === value)
@@ -101,9 +101,9 @@ export function TripSearch({ api, kinds }) {
                 })
               }} />)}
           <SearchPicker label="Перевозчик" options={carriers} text={form.carrier}
-            onText={value => update('carrier', value)} loading={catalog.loading} paginated />
+            onText={value => update('carrier', value)} loading={catalog.loading} />
           <Field label="Дата отправления"><input type="date" value={form.date} onChange={event => update('date', event.target.value)} /></Field>
-          <SelectField label="Вид транспорта" value={selectedKind} paginated
+          <SelectField label="Вид транспорта" value={selectedKind}
             onChange={value => update('transportKindId', value)}
             placeholder={unavailable ? 'Нет подходящих видов транспорта' : 'Любой'}
             empty={unavailable ? 'Нет подходящих видов транспорта для этих пунктов.' : undefined}

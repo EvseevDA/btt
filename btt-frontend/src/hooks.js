@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 export const pageSizes = [10, 20, 50]
+export const maxPageSize = 100
 
 export function usePagination(total) {
   const [size, setSize] = useState(pageSizes[0])
@@ -26,10 +27,13 @@ export function useRemotePage(load, { poll, enrich } = {}) {
   const pagination = usePagination()
   const { offset, size, page, setPage } = pagination
   const loadPage = useCallback(async signal => {
-    const records = await load(signal, offset, size + 1)
+    const records = await load(signal, offset, Math.min(size + 1, maxPageSize))
     const items = records.slice(0, size)
+    // At the API limit, check for the next row with a separate request.
+    const hasNext = records.length > size || (size === maxPageSize && records.length === size
+      && (await load(signal, offset + size, 1)).length > 0)
     const details = enrich ? await enrich(items, signal) : undefined
-    return { items, details, offset, hasNext: records.length > size }
+    return { items, details, offset, hasNext }
   }, [load, enrich, offset, size])
   const resource = useResource(loadPage, { poll })
 

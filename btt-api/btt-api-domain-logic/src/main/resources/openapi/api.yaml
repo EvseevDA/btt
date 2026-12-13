@@ -719,6 +719,8 @@ paths:
         Тип 4 доступен администрации портала. Для типа 1 передаются
         organizationId и transporterData без transporterId. Для типа 2 передаются
         transporterId и полный снимок transporterData. Для типов 3 и 4 требуется transporterId.
+        Черновики отмены можно создавать, пока по перевозчику нет активного заявления
+        на отмену по инициативе перевозчика или администрации.
       requestBody:
         required: true
         content:
@@ -742,6 +744,8 @@ paths:
                 "$ref": "#/components/schemas/ApiError"
         '404':
           "$ref": "#/components/responses/NotFound"
+        '409':
+          "$ref": "#/components/responses/Conflict"
         '501':
           "$ref": "#/components/responses/NotImplemented"
   "/api/v1/registration-requests/{id}":
@@ -776,7 +780,9 @@ paths:
       - Registration
       operationId: submitRegistrationRequest
       summary: Подать заявление
-      description: Допустимо для черновика.
+      description: >-
+        Допустимо для черновика. Для отмены по перевозчику не должно быть другого
+        активного заявления на отмену ни одного из двух типов.
       parameters:
       - name: requestId
         in: path

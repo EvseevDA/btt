@@ -76,21 +76,6 @@ class RegistrationRequestRepositoryCustomImpl extends JpaQueries
         em.find(TransporterEntity.class, transporter, LockModeType.PESSIMISTIC_WRITE);
     }
 
-    /** Проверяет, рассматривается ли уже заявление по перевозчику. */
-    @Override
-    public boolean existsOpenRequestByTransporterId(UUID transporter) {
-        return !createTypedQuery(
-                        """
-                select r.id from TransporterRequestEntity r where r.transporter.id = :id
-                    and r.status in (SUBMITTED, UNDER_REVIEW, AWAITING_APPROVAL, REVISION_REQUIRED)
-                """,
-                        UUID.class)
-                .setParameter("id", transporter)
-                .setMaxResults(1)
-                .getResultList()
-                .isEmpty();
-    }
-
     /** Фиксирует подачу заявления. */
     @Override
     public void markSubmitted(UUID id) {

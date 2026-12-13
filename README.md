@@ -189,7 +189,7 @@ cd ~/btt && git pull --ff-only origin main && ./scripts/update-vps.sh
 ```
 
 При следующих обновлениях достаточно `~/btt/scripts/update-vps.sh`. Скрипт
-проверяет рабочую копию, обновляет `main` из GitHub, пересобирает и запускает
+выполняет `git pull --ff-only origin main`, затем пересобирает и запускает
 только `app` с существующим `.env`. Camunda, Elasticsearch, Caddy и PostgreSQL
 продолжают работать. При запуске `app` Flyway применяет новые миграции, если они
 вошли в обновление. [Параметры запуска Docker Compose](https://docs.docker.com/reference/cli/docker/compose/up/)

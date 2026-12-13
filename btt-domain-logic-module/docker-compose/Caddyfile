@@ -1,3 +1,13 @@
-{$BTT_DOMAIN} {
+{
+	# Clients connecting to an IP address can omit SNI.
+	default_sni {$BTT_PUBLIC_IP}
+}
+
+https://{$BTT_PUBLIC_IP} {
+	tls {
+		issuer acme https://acme-v02.api.letsencrypt.org/directory {
+			profile shortlived
+		}
+	}
 	reverse_proxy 127.0.0.1:8080
 }

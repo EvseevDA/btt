@@ -52,7 +52,7 @@ services:
       app:
         condition: service_healthy
     environment:
-      BTT_DOMAIN: ${BTT_DOMAIN:?Set BTT_DOMAIN in .env}
+      BTT_PUBLIC_IP: ${BTT_PUBLIC_IP:?Set the VPS public IPv4 in BTT_PUBLIC_IP in .env}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data

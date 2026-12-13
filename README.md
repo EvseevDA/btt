@@ -118,11 +118,10 @@ sudo sysctl --system
 
 ### Конфигурация и запуск
 
-Клонируйте ветку с серверной конфигурацией на VPS. Для этой версии используйте
-`BTT-33` после публикации ветки на GitHub.
+Клонируйте `main` на VPS после слияния изменений для развёртывания в эту ветку.
 
 ```bash
-git clone --branch BTT-33 --single-branch https://github.com/EvseevDA/btt.git ~/btt
+git clone --branch main --single-branch https://github.com/EvseevDA/btt.git ~/btt
 cd ~/btt
 ```
 
@@ -181,15 +180,26 @@ Caddy запрашивает у Let's Encrypt сертификат для IP, д
 Публичный адрес `8443` обслуживает Operate, его вход и используемый им REST API.
 [Аутентификация в Camunda](https://docs.camunda.io/docs/8.8/apis-tools/orchestration-cluster-api-rest/orchestration-cluster-api-rest-authentication/)
 
-После обновления уже запущенного стека перечитайте конфигурацию Caddy.
+### Обновление запущенного стека
+
+После слияния изменений в `main` обновите рабочую копию на VPS и пересоберите
+сервисы из той же папки с тем же `.env` и именем проекта Compose. Затем
+перечитайте конфигурацию Caddy.
 
 ```bash
+cd ~/btt && git pull --ff-only origin main &&
+cd btt-domain-logic-module/docker-compose &&
+docker compose --env-file .env -f docker-compose.vps.yaml up -d --build --wait &&
 docker compose --env-file .env -f docker-compose.vps.yaml exec -T caddy \
   caddy reload --config /etc/caddy/Caddyfile
 ```
 
-Данные PostgreSQL хранятся на VPS, данные Camunda и сертификаты — в именованных
-томах Docker. Для промышленной эксплуатации Camunda отдельно проверьте
+Compose подключит существующие тома Zeebe и Elasticsearch. В них хранятся
+экземпляры процессов и история Operate. Данные PostgreSQL хранятся на VPS,
+сертификаты — в томе Caddy. Обычный `down` сохраняет именованные тома, а
+`down -v` удаляет их. [Обновление контейнеров Docker Compose](https://docs.docker.com/reference/cli/docker/compose/up/) · [Остановка Docker Compose](https://docs.docker.com/reference/cli/docker/compose/down/)
+
+Для промышленной эксплуатации Camunda отдельно проверьте
 лицензию и требования к развёртыванию. [Лицензирование Camunda 8.8](https://docs.camunda.io/docs/8.8/reference/licenses/) · [Рекомендации Camunda по развёртыванию](https://docs.camunda.io/docs/8.8/self-managed/quickstart/developer-quickstart/docker-compose/)
 
 ## Стадии разработки

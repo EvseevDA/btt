@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react'
 import { dateTime, listAll, post, query } from '../api'
-import { Badge, Empty, Field, FilterPanel, PageTitle, Pager, Resource, SearchPicker, SelectField, Status } from '../ui'
-import { useAction, useResource } from '../hooks'
+import { Badge, Empty, Field, FilterPanel, PageTitle, PagedItems, PagedResource, Resource, SearchPicker, SelectField, Status } from '../ui'
+import { useAction, useRemotePage, useResource } from '../hooks'
 import { uniqueFieldValue, values } from '../api'
 import { hasOrganizationPermission, requestTypes, submissionPermission } from '../permissions'
 
@@ -10,7 +10,6 @@ const statuses = { 0: 'Черновик', 1: 'Подано', 2: 'На рассм
 
 const prefixes = { 1: 'registration', 2: 'amendment', 3: 'carrier-cancellation', 4: 'admin-cancellation' }
 const permissionsFor = type => `transporter.${prefixes[type]}.`
-const size = 15
 const openRequest = item => [1, 2, 6, 7].includes(item.status)
 const decisionVisible = (status, pending) => !pending && [2, 3, 4, 6, 7].includes(status)
 const versionLabels = { 1: 'Действует', 2: 'Изменено', 3: 'Аннулировано' }
@@ -26,26 +25,26 @@ const badgeTone = status => status === 3 ? 'green' : [1, 2, 6, 7].includes(statu
 export function RegistrationQueue({ api, session, admin = false }) {
   const [status, setStatus] = useState('')
   const [type, setType] = useState('')
-  const [offset, setOffset] = useState(0)
   const [assignedToMe, setAssignedToMe] = useState(false)
   const canDecide = session.permissions.some(permission => permission.startsWith('transporter.') && permission.endsWith('.decide'))
-  const load = useCallback(signal => api('/registration-requests' + query({
+  const load = useCallback((signal, offset, limit) => api('/registration-requests' + query({
     status, type: type === 'cancel' ? undefined : type, cancellationsOnly: type === 'cancel' || undefined,
-    assignedToMe: assignedToMe || undefined, offset, limit: size,
-  }), { signal }), [api, status, type, assignedToMe, offset])
-  const requests = useResource(load, { poll: 4000 })
+    assignedToMe: assignedToMe || undefined, offset, limit,
+  }), { signal }), [api, status, type, assignedToMe])
+  const requests = useRemotePage(load, { poll: 4000 })
+  const resetPage = () => requests.pagination.setPage(0)
   return <section className="section">
     <h2>{admin ? 'Заявления' : 'Заявления перевозчиков'}</h2>
     <FilterPanel><div className="filter-row">
       <SelectField label="Статус заявления" placeholder="Все" value={status} options={statusOptions(statuses)}
-        onChange={value => { setStatus(value); setOffset(0) }} />
-      <SelectField label="Вид заявления" placeholder="Все" value={type} onChange={value => { setType(value); setOffset(0) }}
+        onChange={value => { setStatus(value); resetPage() }} />
+      <SelectField label="Вид заявления" placeholder="Все" value={type} onChange={value => { setType(value); resetPage() }}
         options={[{ value: '1', label: requestTypes[1] }, { value: '2', label: requestTypes[2] },
           { value: 'cancel', label: 'Отмена регистрации' }]} />
       {admin && canDecide && <label className="check"><input type="checkbox" checked={assignedToMe}
-        onChange={event => { setAssignedToMe(event.target.checked); setOffset(0) }} /> Я исполнитель</label>}
+        onChange={event => { setAssignedToMe(event.target.checked); resetPage() }} /> Я исполнитель</label>}
     </div></FilterPanel>
-    <Resource value={requests}>{data => <>
+    <PagedResource {...requests} label="Заявления перевозчиков">{data => <>
       {!data.length && <Empty>Заявлений пока нет.</Empty>}
       <div className="results">{data.map(item => <article key={item.id} className="panel org-card">
         <div><h3 className="registration-number">{item.requestNumber}</h3>
@@ -54,22 +53,21 @@ export function RegistrationQueue({ api, session, admin = false }) {
         <div className="actions"><Badge tone={badgeTone(item.status)}>{statuses[item.status]}</Badge>
           <a className="button secondary" href={`#/registration-requests/${item.id}`}>Открыть заявление</a></div>
       </article>)}</div>
-      <Pager offset={offset} size={size} count={data.length} onChange={setOffset} />
-    </>}</Resource>
+    </>}</PagedResource>
   </section>
 }
 
 function OrganizationLookup({ api, ids, admin, onSelect, required }) {
   const [text, setText] = useState('')
   const load = useCallback(signal => admin
-    ? api('/transporter-organizations' + query({ search: text, limit: 30 }), { signal })
+    ? listAll(api, '/transporter-organizations', { search: text }, signal)
     : ids ? Promise.all(ids.split(',').map(id => api(`/transporter-organizations/${id}`, { signal }))) : Promise.resolve([]),
   [api, admin, ids, text])
   const result = useResource(load)
   return <>
     <SearchPicker label="Организация" options={(result.data || []).map(org => ({
       value: org.id, label: `${org.name} · ИНН ${org.inn}`,
-    }))} text={text} onText={setText} onSelect={onSelect} loading={result.loading} required={required} />
+    }))} text={text} onText={setText} onSelect={onSelect} loading={result.loading} required={required} paginated />
     <Status error={result.error} />
   </>
 }
@@ -86,7 +84,7 @@ function CarrierLookup({ api, kinds, organization, orgIds, allOrganizations, onS
     <SearchPicker label="Действующий перевозчик" options={(result.data || []).map(carrier => ({
       value: carrier.id,
       label: `${carrier.name} · ${kinds.find(kind => kind.id === carrier.transportKindId)?.name || 'Вид транспорта'}`,
-    }))} text={text} onText={setText} onSelect={onSelect} required loading={result.loading} />
+    }))} text={text} onText={setText} onSelect={onSelect} required loading={result.loading} paginated />
     <Status error={result.error} />
   </>
 }
@@ -179,7 +177,7 @@ function SnapshotForm({ kinds, save, action, initial, onBack, children }) {
     {children}
     <Field label="Название перевозчика"><input name="name" required maxLength={255} defaultValue={initial?.name}
       pattern=".*\S.*" title="Введите название перевозчика." /></Field>
-    <SelectField label="Вид транспорта" name="transportKindId" required
+    <SelectField label="Вид транспорта" name="transportKindId" required paginated
       defaultValue={initial?.transportKindId} options={kindOptions(kinds)} />
     <div className="split"><h2>Лицензии</h2><button type="button" className="secondary" disabled={licenses.length >= 100}
       onClick={() => { setLicenses(items => [...items, { key: nextKey }]); setNextKey(nextKey + 1) }}>Добавить лицензию</button></div>
@@ -288,7 +286,7 @@ function Assignment({ api, permission, session, busy, submit }) {
     <Resource value={staff}>{data => {
       const others = data.filter(member => member.id !== session.account.id)
       return others.length ? <form className="stack" onSubmit={event => submit(values(event).executorId)}>
-        <SelectField label="Исполнитель" name="executorId" required
+        <SelectField label="Исполнитель" name="executorId" required paginated
           options={others.map(member => ({ value: member.id, label: member.fullName }))} />
         <button disabled={busy}>Назначить</button>
       </form> : <p className="muted">Других сотрудников с правом рассмотрения пока нет.</p>
@@ -317,7 +315,7 @@ function IssueDecision({ api, path, type, initial, busy, submit }) {
         <textarea name="changeDescription" defaultValue={initial?.changeDescription || ''} maxLength={2048} />
       </Field>}
       <Resource value={candidates}>{people => people.length
-        ? <SelectField label="Согласующий" value={available ? approver : ''} onChange={setApprover} required
+        ? <SelectField label="Согласующий" value={available ? approver : ''} onChange={setApprover} required paginated
           placeholder="Выберите сотрудника"
           options={people.map(person => ({ value: person.id, label: person.fullName }))} />
         : <p className="muted">Нет сотрудников с правом согласования этой услуги.</p>}</Resource>
@@ -348,9 +346,10 @@ function ReviewDecision({ busy, revision, submit }) {
 export function Snapshot({ data, kinds }) {
   return <div>{data.name && <p>Перевозчик: <strong>{data.name}</strong></p>}<p>Вид транспорта: <strong>{kinds.find(kind => kind.id === data.transportKindId)?.name || '—'}</strong></p>
     <h3>Лицензии</h3>
-    {!data.licenses?.length ? <p className="muted">Лицензий нет.</p> : <ul className="license-list">{data.licenses.map(license =>
+    {!data.licenses?.length ? <p className="muted">Лицензий нет.</p> :
+      <PagedItems items={data.licenses} label="Лицензии">{items => <ul className="license-list">{items.map(license =>
       <li key={license.id || license.licenseNumber}><strong>{license.licenseNumber}</strong> · {license.issuingAuthority}
-        <br /><span className="muted">{license.issuedAt} — {license.expiresAt}</span></li>)}</ul>}
+        <br /><span className="muted">{license.issuedAt} — {license.expiresAt}</span></li>)}</ul>}</PagedItems>}
   </div>
 }
 
@@ -358,34 +357,34 @@ export function CertificateDirectory({ api, kinds }) {
   const [search, setSearch] = useState('')
   const [kind, setKind] = useState('')
   const [status, setStatus] = useState('')
-  const [offset, setOffset] = useState(0)
   const [resetKey, setResetKey] = useState(0)
-  const load = useCallback(signal => api('/registration-certificates' + query({
-    search, transportKindId: kind, status, offset, limit: size,
-  }), { signal }), [api, search, kind, status, offset])
-  const certificates = useResource(load)
+  const load = useCallback((signal, offset, limit) => api('/registration-certificates' + query({
+    search, transportKindId: kind, status, offset, limit,
+  }), { signal }), [api, search, kind, status])
+  const certificates = useRemotePage(load)
+  const resetPage = () => certificates.pagination.setPage(0)
   return <>
     <PageTitle title="Регистрационные удостоверения" />
     <FilterPanel><div className="panel certificate-filters" role="group" aria-label="Фильтры удостоверений">
       <div className="certificate-filter-fields" key={resetKey}>
         <Field label="Поиск удостоверения"><input maxLength={255} value={search}
           placeholder="Номер РУ, перевозчик, организация или ИНН"
-          onChange={event => { setSearch(event.target.value); setOffset(0) }} /></Field>
-        <SelectField label="Вид транспорта" placeholder="Все" value={kind} options={kindOptions(kinds)}
-          onChange={value => { setKind(value); setOffset(0) }} />
+          onChange={event => { setSearch(event.target.value); resetPage() }} /></Field>
+        <SelectField label="Вид транспорта" placeholder="Все" value={kind} options={kindOptions(kinds)} paginated
+          onChange={value => { setKind(value); resetPage() }} />
         <SelectField label="Статус удостоверения" placeholder="Все" value={status}
           options={statusOptions({ 1: 'Действует', 2: 'Аннулировано' })}
-          onChange={value => { setStatus(value); setOffset(0) }} />
+          onChange={value => { setStatus(value); resetPage() }} />
       </div>
       <button className="secondary" type="button" onClick={() => {
         setSearch('')
         setKind('')
         setStatus('')
-        setOffset(0)
+        resetPage()
         setResetKey(key => key + 1)
       }}>Сбросить фильтры</button>
     </div></FilterPanel>
-    <Resource value={certificates}>{items => <>
+    <PagedResource {...certificates} label="Регистрационные удостоверения">{items => <>
       {!items.length && <Empty>Удостоверения не найдены.</Empty>}
       <div className="results">{items.map(item => <article className="panel org-card" key={item.id}>
         <div><h3 className="registration-number">{item.certificateNumber}</h3>
@@ -396,8 +395,7 @@ export function CertificateDirectory({ api, kinds }) {
           <a className="button secondary" href={`#/certificates/${item.transporterId}`}>Открыть удостоверение</a>
         </div>
       </article>)}</div>
-      <Pager offset={offset} size={size} count={items.length} onChange={setOffset} />
-    </>}</Resource>
+    </>}</PagedResource>
   </>
 }
 
@@ -417,7 +415,7 @@ export function Certificate({ api, id, kinds }) {
       return <>
         <PageTitle title={`Удостоверение № ${version?.certificateNumber || certificate.certificateNumber}`} />
         <div className="panel stack">
-          <SelectField label="Версия удостоверения" value={current} onChange={setSelected}
+          <SelectField label="Версия удостоверения" value={current} onChange={setSelected} paginated
             options={versions.map(item => ({ value: item.id, label: `Версия ${item.versionNumber} · ${dateTime(item.createdAt)}` }))} />
           <CertificateVersion api={api} carrier={id} version={version} status={version?.status} kinds={kinds} />
         </div>

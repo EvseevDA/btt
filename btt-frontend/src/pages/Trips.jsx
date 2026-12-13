@@ -1,9 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { dateTime, listAll, money, parseUtc, post, query } from '../api'
-import { Badge, Empty, Field, FilterPanel, PageTitle, Pager, Resource, SearchPicker, SelectField, Status } from '../ui'
-import { useAction, useResource } from '../hooks'
-
-const pageSize = 12
+import { Badge, Empty, Field, FilterPanel, PageTitle, PagedItems, PagedResource, Resource, SearchPicker, SelectField, Status } from '../ui'
+import { useAction, useRemotePage, useResource } from '../hooks'
 
 async function byIds(api, path, ids, signal) {
   const entries = await Promise.all([...new Set(ids)].map(async id => [id, await api(`${path}/${id}`, { signal })]))
@@ -28,7 +26,6 @@ const initialFilters = { source: '', destination: '', departurePointId: '', dest
 export function TripSearch({ api, kinds }) {
   const [form, setForm] = useState(initialFilters)
   const [filters, setFilters] = useState({ bookableOnly: true })
-  const [offset, setOffset] = useState(0)
   const [validation, setValidation] = useState('')
   const [resetKey, setResetKey] = useState(0)
   const loadCatalog = useCallback(async signal => {
@@ -58,11 +55,9 @@ export function TripSearch({ api, kinds }) {
       : compatible.some(kind => kind.id === carrier.transportKindId)).map(carrier => carrier.name))]
     .sort((a, b) => a.localeCompare(b, 'ru')).map(name => ({ value: name, label: name }))
 
-  const load = useCallback(async signal => {
-    const rows = await api('/trips' + query({ ...filters, offset, limit: pageSize }), { signal })
-    return { rows, labels: await tripLabels(api, rows, signal) }
-  }, [api, filters, offset])
-  const trips = useResource(load)
+  const load = useCallback((signal, offset, limit) => api('/trips' + query({ ...filters, offset, limit }), { signal }), [api, filters])
+  const enrich = useCallback((rows, signal) => tripLabels(api, rows, signal), [api])
+  const trips = useRemotePage(load, { enrich })
   const update = (key, value) => {
     setForm(current => ({ ...current, [key]: value }))
     setValidation('')
@@ -85,7 +80,7 @@ export function TripSearch({ api, kinds }) {
       start.setDate(start.getDate() + 1)
       departureUntil = start.toISOString()
     }
-    setOffset(0)
+    trips.pagination.setPage(0)
     setFilters({ ...criteria, transportKindId: selectedKind, departureFrom, departureUntil })
   }
 
@@ -97,7 +92,7 @@ export function TripSearch({ api, kinds }) {
           {[['source', 'Откуда', 'departurePointId', form.destinationPointId],
             ['destination', 'Куда', 'destinationPointId', form.departurePointId]].map(([key, label, id, excluded]) =>
             <SearchPicker key={key} label={label} options={points.filter(point => point.value !== excluded)}
-              text={form[key]} onText={value => update(key, value)} loading={catalog.loading}
+              text={form[key]} onText={value => update(key, value)} loading={catalog.loading} paginated
               onSelect={value => {
                 setForm(current => {
                   const point = points.find(item => item.value === value)
@@ -106,9 +101,9 @@ export function TripSearch({ api, kinds }) {
                 })
               }} />)}
           <SearchPicker label="Перевозчик" options={carriers} text={form.carrier}
-            onText={value => update('carrier', value)} loading={catalog.loading} />
+            onText={value => update('carrier', value)} loading={catalog.loading} paginated />
           <Field label="Дата отправления"><input type="date" value={form.date} onChange={event => update('date', event.target.value)} /></Field>
-          <SelectField label="Вид транспорта" value={selectedKind}
+          <SelectField label="Вид транспорта" value={selectedKind} paginated
             onChange={value => update('transportKindId', value)}
             placeholder={unavailable ? 'Нет подходящих видов транспорта' : 'Любой'}
             empty={unavailable ? 'Нет подходящих видов транспорта для этих пунктов.' : undefined}
@@ -123,7 +118,7 @@ export function TripSearch({ api, kinds }) {
           <div className="actions"><button disabled={unavailable}>Найти рейсы</button><button type="button" className="secondary" onClick={() => {
             setForm(initialFilters)
             setResetKey(key => key + 1)
-            setOffset(0)
+            trips.pagination.setPage(0)
             setValidation('')
             setFilters({ bookableOnly: true })
           }}>Сбросить</button></div>
@@ -131,7 +126,7 @@ export function TripSearch({ api, kinds }) {
       </FilterPanel>
     </section>
     <section className="section" aria-label="Результаты поиска">
-      <Resource value={trips}>{({ rows, labels }) => <>
+      <PagedResource {...trips} label="Рейсы">{(rows, labels) => <>
         {!rows.length && <Empty>Рейсы не найдены. Попробуйте изменить условия поиска.</Empty>}
         <div className="results">{rows.map(trip => <article className="panel trip-result" key={trip.id}>
           <p className="muted metadata trip-meta"><TransportIcon kind={labels[trip.id].kind} /> {labels[trip.id].carrier}</p>
@@ -141,8 +136,7 @@ export function TripSearch({ api, kinds }) {
           <p className="muted trip-result-seats">Свободных мест: {trip.availableSeats ?? 0}</p>
           <a className="button secondary trip-result-link" href={`#/trips/${trip.id}`}>Выбрать рейс</a>
         </article>)}</div>
-        <Pager count={rows.length} offset={offset} size={pageSize} onChange={setOffset} />
-      </>}</Resource>
+      </>}</PagedResource>
     </section>
   </>
 }
@@ -202,14 +196,14 @@ export function TripDetails({ api, id, signedIn, canBook }) {
         {!canBook && <p className="muted">{signedIn ? 'Бронирование доступно пассажирам.'
           : <><a href="#/login">Войдите</a> как пассажир, чтобы забронировать билет.</>}</p>}
         {canBook && seats.some(item => item.available) && !booked ? <form className="stack" onSubmit={event => { event.preventDefault(); book() }}>
-          <div className="seat-map" aria-label="Места рейса" style={{
+          <PagedItems items={seats} label="Места рейса">{items => <div className="seat-map" aria-label="Места рейса" style={{
             '--seat-content': Math.max(...seats.flatMap(item => [item.seatCode.length, money(item.price).length])) + 'ch',
           }}>
-            {seats.map(item => <label key={item.seatCode} className={`seat ${item.available ? '' : 'taken'}`}>
+            {items.map(item => <label key={item.seatCode} className={`seat ${item.available ? '' : 'taken'}`}>
               <input type="radio" name="seat" disabled={!item.available} value={item.seatCode} checked={seat === item.seatCode}
                 onChange={() => setSeat(item.seatCode)} /><span><strong>{item.seatCode}</strong><span>{money(item.price)}</span></span>
             </label>)}
-          </div>
+          </div>}</PagedItems>
           <button disabled={action.busy || !seat}>Забронировать билет</button>
         </form> : canBook && !booked && <Empty>На этот рейс сейчас нет доступных мест.</Empty>}
       </div>
@@ -239,21 +233,19 @@ function BookingConfirmation({ ticket }) {
 }
 
 export function Tickets({ api }) {
-  const [offset, setOffset] = useState(0)
-  const load = useCallback(async signal => {
-    const rows = await api('/tickets' + query({ offset, limit: pageSize }), { signal })
-    const allTrips = Object.values(await byIds(api, '/trips', rows.map(ticket => ticket.tripId), signal))
-    return { rows, trips: Object.fromEntries(allTrips.map(trip => [trip.id, trip])), labels: await tripLabels(api, allTrips, signal) }
-  }, [api, offset])
-  const tickets = useResource(load)
+  const load = useCallback((signal, offset, limit) => api('/tickets' + query({ offset, limit }), { signal }), [api])
+  const enrich = useCallback(async (rows, signal) => {
+    const trips = await byIds(api, '/trips', rows.map(ticket => ticket.tripId), signal)
+    return { trips, labels: await tripLabels(api, Object.values(trips), signal) }
+  }, [api])
+  const tickets = useRemotePage(load, { enrich })
   return <>
     <PageTitle title="Мои билеты" />
-    <Resource value={tickets}>{({ rows, trips, labels }) => <>
+    <PagedResource {...tickets} label="Мои билеты">{(rows, { trips, labels }) => <>
       {!rows.length && <Empty>Здесь появятся ваши билеты. <a href="#/trips">Найти рейс</a></Empty>}
       <div className="results">{rows.map(ticket => <TicketCard key={ticket.id} ticket={ticket} trip={trips[ticket.tripId]}
-        label={labels[ticket.tripId]} api={api} reload={tickets.reload} />)}</div>
-      <Pager count={rows.length} offset={offset} size={pageSize} onChange={setOffset} />
-    </>}</Resource>
+        label={labels[ticket.tripId]} api={api} reload={tickets.resource.reload} />)}</div>
+    </>}</PagedResource>
   </>
 }
 

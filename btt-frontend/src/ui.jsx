@@ -81,7 +81,7 @@ export function Tabs({ active, items, onChange, label }) {
 }
 
 export function SearchPicker({ label, options, text, onText, onSelect, required = false, loading = false, empty = 'Ничего не найдено.',
-  placeholder, selectedLabel, inputMode, onCommit, errorMessage, filterOptions = true }) {
+  placeholder, selectedLabel, inputMode, onCommit, errorMessage, filterOptions = true, dropdownToggle = false }) {
   const id = useId()
   const input = useRef(null)
   const [hasFocus, setHasFocus] = useState(false)
@@ -119,7 +119,13 @@ export function SearchPicker({ label, options, text, onText, onSelect, required 
     setCursor(-1)
   }
 
-  return <div className={`picker${text ? ' has-value' : ''}`} onBlur={event => {
+  function toggleDropdown() {
+    input.current.focus()
+    if (open) close()
+    else setHasFocus(true)
+  }
+
+  return <div className={`picker${dropdownToggle ? ' picker-with-toggle' : text ? ' has-value' : ''}`} onBlur={event => {
     if (!event.currentTarget.contains(event.relatedTarget)) close()
   }} onKeyDown={event => { if (event.key === 'Escape') close() }}>
     <Field label={label} validSelection={confirmed} errorMessage={errorMessage}>
@@ -151,7 +157,13 @@ export function SearchPicker({ label, options, text, onText, onSelect, required 
           }
         }} />
     </Field>
-    {text && <button className="picker-clear" type="button" aria-label={`Очистить: ${label}`}
+    {dropdownToggle ? <button className="picker-toggle" type="button" aria-label={`Варианты: ${label}`}
+      aria-controls={id} aria-expanded={open}
+      onPointerDown={event => event.preventDefault()} onClick={toggleDropdown}>
+      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+        <path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    </button> : text && <button className="picker-clear" type="button" aria-label={`Очистить: ${label}`}
       onPointerDown={event => event.preventDefault()} onClick={clear}>×</button>}
     {open && <div className="picker-popup">
       <ul role="listbox" id={id} aria-label={label}>{filtered.map((option, index) =>
@@ -214,7 +226,7 @@ function PageSizeInput({ size, changeSize }) {
   }
 
   return <div className="pager-size-field">
-    <SearchPicker label="На странице" text={value} inputMode="numeric" filterOptions={false}
+    <SearchPicker label="На странице" text={value} inputMode="numeric" filterOptions={false} dropdownToggle
       options={pageSizes.map(option => ({ value: String(option), label: String(option) }))}
       onText={text => { setValue(text); setError(false) }}
       onSelect={option => { if (option) apply(option) }} onCommit={apply}
@@ -225,9 +237,11 @@ function PageSizeInput({ size, changeSize }) {
 function Pager({ page, size, hasNext, setPage, changeSize, label, position, loading = false }) {
   return <nav className={`pager pager-${position}`} aria-label={`Страницы: ${label} (${position === 'top' ? 'сверху' : 'снизу'})`}>
     <PageSizeInput size={size} changeSize={changeSize} />
-    <button type="button" className="secondary" disabled={!page || loading} onClick={() => setPage(page - 1)}>Назад</button>
-    <span aria-live="polite">Страница {page + 1}</span>
-    <button type="button" className="secondary" disabled={!hasNext || loading} onClick={() => setPage(page + 1)}>Далее</button>
+    <div className="pager-controls">
+      <button type="button" className="secondary" disabled={!page || loading} onClick={() => setPage(page - 1)}>Назад</button>
+      <span aria-live="polite">Страница {page + 1}</span>
+      <button type="button" className="secondary" disabled={!hasNext || loading} onClick={() => setPage(page + 1)}>Далее</button>
+    </div>
   </nav>
 }
 

@@ -114,6 +114,34 @@ test('transport point picker shows all options and supports searching and keyboa
   await expect(list).toBeHidden()
 })
 
+test('organization directory keeps its search field and displays all results without pagination', async ({ page }) => {
+  const organizations = Array.from({ length: 101 }, (_, index) => ({
+    id: id(index + 200), name: `Организация ${index + 1}`,
+  }))
+  await mockCatalog(page)
+  await page.addInitScript(() => sessionStorage.setItem('btt-session', JSON.stringify({
+    token: 'test-token', expires: Date.now() + 60_000,
+  })))
+  await page.route('**/api/v1/session', route => route.fulfill({ json: {
+    account: { id: id(1), fullName: 'Администратор' }, accountType: 'STAFF',
+    permissions: ['organization.registration.decide'], organizations: [],
+  } }))
+  await page.route('**/api/v1/transporter-organizations?*', route => {
+    const params = new URL(route.request().url()).searchParams
+    const offset = Number(params.get('offset'))
+    const search = params.get('search') || ''
+    const matches = organizations.filter(item => item.name.includes(search))
+    return route.fulfill({ json: matches.slice(offset, offset + Number(params.get('limit'))) })
+  })
+
+  await page.goto('/#/organizations')
+  const results = page.getByRole('heading', { level: 3, name: /^Организация \d+$/ })
+  await expect(results).toHaveCount(101)
+  await expect(page.getByRole('navigation', { name: /Страницы:/ })).toHaveCount(0)
+  await page.getByRole('textbox', { name: 'Поиск по названию, ИНН или ОГРН' }).fill('Организация 101')
+  await expect(results).toHaveText(['Организация 101'])
+})
+
 test('the maximum page size works within the API limit', async ({ page }) => {
   await mockCatalog(page)
   const records = Array.from({ length: 101 }, (_, index) => ({ ...trip, id: id(index + 10) }))

@@ -1,9 +1,8 @@
 import { canSeeAllOrganizations, hasOrganizationPermission, isOrganizationRepresentative, organizationPermissions } from '../permissions'
 import { useCallback, useState } from 'react'
-import { dateTime, post, query } from '../api'
+import { dateTime, listAll, post, query, values } from '../api'
 import { Badge, Empty, Field, FilterPanel, PageTitle, PagedResource, Resource, SelectField, Status, Tabs } from '../ui'
 import { useAction, useRemotePage, useResource } from '../hooks'
-import { values } from '../api'
 import { AccountFields, OrganizationFields } from './Auth'
 
 const labels = { 1: 'На проверке', 2: 'Одобрено', 3: 'Отклонено' }
@@ -49,20 +48,19 @@ export function Organizations({ api, session }) {
 
 function OrganizationDirectory({ api }) {
   const [search, setSearch] = useState('')
-  const load = useCallback((signal, offset, limit) => api('/transporter-organizations' + query({ search, offset, limit }), { signal }),
-    [api, search])
-  const organizations = useRemotePage(load)
+  const load = useCallback(signal => listAll(api, '/transporter-organizations', { search }, signal), [api, search])
+  const organizations = useResource(load)
   return <>
     <PageTitle title="Организации">Подключённые организации перевозчиков.</PageTitle>
     <Field label="Поиск по названию, ИНН или ОГРН">
-      <input maxLength={255} value={search} onChange={event => { setSearch(event.target.value); organizations.pagination.setPage(0) }} />
+      <input maxLength={255} value={search} onChange={event => setSearch(event.target.value)} />
     </Field>
-    <PagedResource {...organizations} label="Организации">{items => <>
+    <Resource value={organizations}>{items => <>
       {!items.length && <Empty>Организации не найдены.</Empty>}
       <div className="results">{items.map(item => <article className="panel org-card" key={item.id}>
         <div><h3>{item.name}</h3><p className="muted">ИНН {item.inn} · ОГРН {item.ogrn}</p><p>{item.legalAddress}</p></div>
       </article>)}</div>
-    </>}</PagedResource>
+    </>}</Resource>
   </>
 }
 

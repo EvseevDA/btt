@@ -32,7 +32,7 @@ interface RegistrationRequestRepositoryCustom {
 
     /** Создаёт решение или сохраняет новую редакцию существующего проекта. */
     void saveDraftDecision(
-            UUID decision, UUID id, UUID actor, int type, String comment, String description);
+            UUID decision, UUID id, UUID actor, UUID approver, int type, String comment, String description);
 
     /** Читает результат уже обработанной команды, включая результат без решения. */
     Optional<Integer> findProcessedDecisionTypeByCommandIdAndRequestId(UUID command, UUID id);

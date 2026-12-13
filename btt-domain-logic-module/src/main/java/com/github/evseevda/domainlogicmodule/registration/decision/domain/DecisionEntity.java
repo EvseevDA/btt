@@ -55,6 +55,11 @@ public class DecisionEntity {
     @Column(name = "decided_at")
     private LocalDateTime decidedAt;
 
+    /** Сотрудник, назначенный согласующим этой редакции. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "approver_id")
+    private UserAccountEntity approver;
+
     /** Пользователь, согласовавший решение. */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "approved_by_id")
@@ -83,12 +88,14 @@ public class DecisionEntity {
             UUID id,
             TransporterRequestEntity request,
             UserAccountEntity decidedBy,
+            UserAccountEntity approver,
             DecisionType type,
             String comment,
             String changeDescription) {
         this.id = id;
         this.request = request;
         this.decidedBy = decidedBy;
+        this.approver = approver;
         this.type = type;
         this.comment = comment;
         this.changeDescription = changeDescription;
@@ -98,8 +105,9 @@ public class DecisionEntity {
 
     /** Сохраняет следующую редакцию проекта решения. */
     public void revise(
-            UserAccountEntity actor, DecisionType verdict, String text, String description) {
+            UserAccountEntity actor, UserAccountEntity reviewer, DecisionType verdict, String text, String description) {
         decidedBy = actor;
+        approver = reviewer;
         type = verdict;
         comment = text;
         changeDescription = description;

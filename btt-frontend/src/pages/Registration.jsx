@@ -243,6 +243,7 @@ function RegistrationContent({ api, item, session, kinds, queued, action, operat
   const canDecide = session.permissions.includes(rights + 'decide')
   const canAssign = canDecide && session.permissions.includes(rights + 'assign')
   const canApprove = session.permissions.includes(rights + 'approve')
+    && (!decision?.approver || decision.approver.id === session.account.id)
 
   return <>
     <PageTitle title={item.requestNumber}>{serviceNames[item.type]} · {item.organizationName} · {dateTime(item.createdAt)}</PageTitle>
@@ -251,7 +252,9 @@ function RegistrationContent({ api, item, session, kinds, queued, action, operat
         {item.executorId === session.account.id && <span className="muted">Вы исполнитель</span>}</div>
       {item.proposedData && <Snapshot data={item.proposedData} kinds={kinds} />}
       {item.transporterId && <a href={`#/certificates/${item.transporterId}`}>Удостоверение и история перевозчика</a>}
-      {canShowDecision && <Resource value={decisionResource}>{current => <div><h2>Решение · редакция {current.revision}</h2>
+      {canShowDecision && <Resource value={decisionResource}>{current => <div><h2 className="registration-number">Решение № {current.decisionNumber}</h2>
+        <p className="muted">Редакция {current.revision}</p>
+        {current.approver && <p>Согласующий: {current.approver.fullName}</p>}
         <p>{current.type === 1 ? 'Одобрить' : 'Отказать'}</p>
         {current.comment && <p>Комментарий: {current.comment}</p>}
         {current.changeDescription && <p>Изменения: {current.changeDescription}</p>}
@@ -271,7 +274,8 @@ function RegistrationContent({ api, item, session, kinds, queued, action, operat
       busy={action.busy} submit={executorId => operate('/assign-executor', { executorId })} />}
     {!pending && canDecide && item.executorId === session.account.id && [2, 7].includes(item.status)
       && !decisionResource.loading && !decisionResource.error &&
-      <IssueDecision key={decision?.revision || 0} type={item.type} initial={decision} busy={action.busy} submit={form => operate('/decision', form)} />}
+      <IssueDecision key={decision?.revision || 0} api={api} path={path} type={item.type}
+        initial={decision} busy={action.busy} submit={form => operate('/decision', form)} />}
     {!pending && canApprove && item.status === 6 && decision && <ReviewDecision busy={action.busy} revision={decision.revision} submit={operate} />}
   </>
 }
@@ -292,13 +296,19 @@ function Assignment({ api, permission, session, busy, submit }) {
   </section>
 }
 
-function IssueDecision({ type, initial, busy, submit }) {
+function IssueDecision({ api, path, type, initial, busy, submit }) {
   const [result, setResult] = useState(String(initial?.type || 1))
+  const [approver, setApprover] = useState(initial?.approver?.id || '')
+  const load = useCallback(signal => api(path + '/approvers', { signal }), [api, path])
+  const candidates = useResource(load)
+  const available = candidates.data?.some(candidate => candidate.id === approver)
   return <section className="panel section">
     <h2>Проект решения</h2>
     <form className="stack" onSubmit={event => {
       const { comment, changeDescription } = values(event)
-      submit({ type: Number(result), comment: comment.trim(), ...(changeDescription && { changeDescription: changeDescription.trim() }) })
+      if (!available) return
+      submit({ type: Number(result), approverId: approver, comment: comment.trim(),
+        ...(changeDescription && { changeDescription: changeDescription.trim() }) })
     }}>
       <SelectField label="Предлагаемое решение" value={result} onChange={setResult} required
         options={[{ value: '1', label: 'Одобрить' }, { value: '2', label: 'Отказать' }]} />
@@ -306,7 +316,12 @@ function IssueDecision({ type, initial, busy, submit }) {
       {type === 2 && result === '1' && <Field label="Описание изменений">
         <textarea name="changeDescription" defaultValue={initial?.changeDescription || ''} maxLength={2048} />
       </Field>}
-      <button disabled={busy}>Передать на согласование</button>
+      <Resource value={candidates}>{people => people.length
+        ? <SelectField label="Согласующий" value={available ? approver : ''} onChange={setApprover} required
+          placeholder="Выберите сотрудника"
+          options={people.map(person => ({ value: person.id, label: person.fullName }))} />
+        : <p className="muted">Нет сотрудников с правом согласования этой услуги.</p>}</Resource>
+      <button disabled={busy || !available}>Передать на согласование</button>
     </form>
   </section>
 }
@@ -344,20 +359,31 @@ export function CertificateDirectory({ api, kinds }) {
   const [kind, setKind] = useState('')
   const [status, setStatus] = useState('')
   const [offset, setOffset] = useState(0)
+  const [resetKey, setResetKey] = useState(0)
   const load = useCallback(signal => api('/registration-certificates' + query({
     search, transportKindId: kind, status, offset, limit: size,
   }), { signal }), [api, search, kind, status, offset])
   const certificates = useResource(load)
   return <>
     <PageTitle title="Регистрационные удостоверения" />
-    <FilterPanel><div className="filter-row">
-      <Field label="Номер РУ, перевозчик, организация или ИНН"><input maxLength={255} value={search}
-        onChange={event => { setSearch(event.target.value); setOffset(0) }} /></Field>
-      <SelectField label="Вид транспорта" placeholder="Все" value={kind} options={kindOptions(kinds)}
-        onChange={value => { setKind(value); setOffset(0) }} />
-      <SelectField label="Статус удостоверения" placeholder="Все" value={status}
-        options={statusOptions({ 1: 'Действует', 2: 'Аннулировано' })}
-        onChange={value => { setStatus(value); setOffset(0) }} />
+    <FilterPanel><div className="panel certificate-filters" role="group" aria-label="Фильтры удостоверений">
+      <div className="certificate-filter-fields" key={resetKey}>
+        <Field label="Поиск удостоверения"><input maxLength={255} value={search}
+          placeholder="Номер РУ, перевозчик, организация или ИНН"
+          onChange={event => { setSearch(event.target.value); setOffset(0) }} /></Field>
+        <SelectField label="Вид транспорта" placeholder="Все" value={kind} options={kindOptions(kinds)}
+          onChange={value => { setKind(value); setOffset(0) }} />
+        <SelectField label="Статус удостоверения" placeholder="Все" value={status}
+          options={statusOptions({ 1: 'Действует', 2: 'Аннулировано' })}
+          onChange={value => { setStatus(value); setOffset(0) }} />
+      </div>
+      <button className="secondary" type="button" onClick={() => {
+        setSearch('')
+        setKind('')
+        setStatus('')
+        setOffset(0)
+        setResetKey(key => key + 1)
+      }}>Сбросить фильтры</button>
     </div></FilterPanel>
     <Resource value={certificates}>{items => <>
       {!items.length && <Empty>Удостоверения не найдены.</Empty>}

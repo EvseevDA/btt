@@ -1,5 +1,6 @@
 package com.github.evseevda.domainlogicmodule.registration.repository;
 
+import com.github.evseevda.domainlogic.model.AccountSummary;
 import com.github.evseevda.domainlogic.model.DecisionDto;
 import com.github.evseevda.domainlogic.model.TransporterRequestDto;
 import com.github.evseevda.domainlogicmodule.identity.domain.UserAccountEntity;
@@ -99,18 +100,20 @@ class RegistrationRequestRepositoryCustomImpl extends JpaQueries
     /** Создаёт решение или сохраняет новую редакцию существующего проекта. */
     @Override
     public void saveDraftDecision(
-            UUID decision, UUID id, UUID actor, int type, String comment, String description) {
+            UUID decision, UUID id, UUID actor, UUID approver, int type, String comment, String description) {
         var author = getReference(UserAccountEntity.class, actor);
+        var reviewer = getReference(UserAccountEntity.class, approver);
         var verdict = DecisionType.fromId(type);
         var existing = decision(id);
         if (existing.isPresent()) {
-            existing.orElseThrow().revise(author, verdict, comment, description);
+            existing.orElseThrow().revise(author, reviewer, verdict, comment, description);
         } else {
             em.persist(
                     new DecisionEntity(
                             decision,
                             getReference(TransporterRequestEntity.class, id),
                             author,
+                            reviewer,
                             verdict,
                             comment,
                             description));
@@ -201,7 +204,10 @@ class RegistrationRequestRepositoryCustomImpl extends JpaQueries
                                                 d.getDecidedBy().getId(),
                                                 DecisionDto.TypeEnum.fromValue(d.getType().getId()),
                                                 d.getStatus().getId())
+                                        .decisionNumber(d.getRequest().getRequestNumber())
                                         .revision(d.getRevision())
+                                        .approver(d.getApprover() == null ? null : new AccountSummary(
+                                                d.getApprover().getId(), d.getApprover().getFullName()))
                                         .approvedById(
                                                 d.getApprovedBy() == null
                                                         ? null

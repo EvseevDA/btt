@@ -43,6 +43,31 @@ docker compose -f "$compose_file" down
 
 Для разработки React отдельно используйте [инструкцию фронтенда](btt-frontend/README.md).
 
+### Демонстрационные данные
+
+После запуска портала с Camunda выполните из корня проекта:
+
+```sh
+python3 scripts/seed_demo.py
+```
+
+Скрипт спросит пароль действующего администратора. Для другого логина передайте
+`--admin`, для другого локального порта — `--url`. Можно также задать
+`BTT_DEMO_ADMIN_USER` и `BTT_DEMO_ADMIN_PASSWORD` в окружении. Нужен Python 3,
+сторонние библиотеки не требуются.
+
+Скрипт через API создаёт пять сотрудников портала, три организации с представителями
+и сотрудниками, восемь перевозчиков с РУ, рейсы на разных видах транспорта и три
+пассажирских аккаунта без билетов. Сценарий проводит заявки через Camunda, в том числе
+возвращает решение на доработку. Одно заявление на ВИ остаётся на согласовании,
+одно заявление на отмену — поданным.
+
+Логины формируются из инициала имени и фамилии латиницей, например `s.lazareva`.
+Логины, пароли и полномочия сохраняются в `scripts/.btt-demo-accounts.md`, а история
+загрузки — в `scripts/.btt-demo.json`. Эти файлы исключены из Git. Используйте тот же
+файл состояния для повторного запуска после таймаута Camunda. Для загрузки в другую
+базу укажите новые пути через `--state` и `--report`.
+
 ### Camunda Operate
 
 Operate запускается вместе с порталом. Откройте [http://localhost:8088/operate](http://localhost:8088/operate) и используйте `demo` как логин и пароль. Интерфейс доступен только на локальном компьютере. Если порт `8088` занят, задайте `BTT_OPERATE_PORT` перед запуском.
@@ -54,6 +79,102 @@ docker compose -f btt-domain-logic-module/docker-compose/docker-compose.camunda.
 ```
 
 Чтобы увидеть, на каком шаге заявка ждёт решения, подайте заявку на подключение организации в портале. Затем в разделе **Processes** выберите «Подключение организации к порталу» и откройте экземпляр процесса. События появляются после индексации в Elasticsearch. При переходе со старой конфигурации история событий, уже удалённых из журнала Zeebe, в Operate недоступна.
+
+## Развёртывание на Beget с PostgreSQL на VPS
+
+Для стенда подойдёт VPS с Ubuntu 24.04, публичным IPv4 и SSH-ключом. Начальная
+конфигурация для сборки на сервере и небольшой нагрузки — 4 vCPU, 8 ГБ ОЗУ и
+60 ГБ диска. Создайте A-запись домена или поддомена на IPv4 VPS. Откройте
+TCP-порты 80 и 443 для сайта и оставьте доступ по SSH. Установите Docker Engine
+28 или новее из официального репозитория и проверьте, что `docker compose version`
+выводит версию 2.24.4 или новее. [VPS Beget](https://beget.com/ru/kb/manual/virtual-servers) · [DNS Beget](https://beget.com/ru/kb/manual/dns) · [Docker Engine для Ubuntu](https://docs.docker.com/engine/install/ubuntu/) · [Публикация портов Docker](https://docs.docker.com/engine/network/port-publishing/)
+
+### PostgreSQL и параметры Linux
+
+На VPS установите PostgreSQL 16, создайте пользователя и пустую базу. `createuser`
+спросит пароль для `btt`. Этот пароль понадобится в `.env`.
+
+```bash
+sudo apt update
+sudo apt install postgresql-16
+sudo systemctl enable --now postgresql
+sudo -u postgres createuser --pwprompt btt
+sudo -u postgres createdb --owner=btt btt_business_logic_module_db
+sudo -u postgres psql -Atc 'SHOW listen_addresses;'
+```
+
+PostgreSQL должен слушать только `localhost`. Подключение из приложения идёт на
+`127.0.0.1:5432` с паролем. На чистой Ubuntu это работает со стандартной
+конфигурацией PostgreSQL. [PostgreSQL в Ubuntu](https://ubuntu.com/server/docs/databases-postgresql/)
+
+Для Elasticsearch задайте параметр ядра и примените его.
+
+```bash
+echo 'vm.max_map_count=1048576' | sudo tee /etc/sysctl.d/90-btt-elasticsearch.conf
+sudo sysctl --system
+```
+
+[Требования Elasticsearch](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/vm-max-map-count)
+
+### Конфигурация и запуск
+
+Скопируйте на сервер исходники нужной ветки. Если ветка ещё локальная, выполните
+из корня `btt` на своём компьютере, подставив логин и IP из панели Beget.
+
+```bash
+git archive HEAD | ssh root@203.0.113.10 'mkdir -p ~/btt && tar -xf - -C ~/btt'
+```
+
+На сервере из корня `btt` создайте файл настроек из шаблона, если его ещё нет.
+Команды `docker compose` предполагают, что у текущего пользователя есть доступ
+к Docker. Иначе запускайте их через `sudo`.
+
+```bash
+cd btt-domain-logic-module/docker-compose
+test -e .env || install -m 600 .env.example .env
+chmod 600 .env
+nano .env
+```
+
+- `BTT_DOMAIN` — DNS-имя сайта без `https://` и пути.
+- `BTT_DB_USER` и `BTT_DB_PASSWORD` — владелец и пароль созданной базы. Если
+  изменили стандартный порт PostgreSQL, задайте `BTT_DB_PORT`.
+- `BTT_ADMIN_USERNAME`, `BTT_ADMIN_EMAIL` и `BTT_ADMIN_PASSWORD` — первый
+  администратор портала. Для пароля нужно минимум 12 символов.
+- `BTT_OPERATE_USERNAME` и `BTT_OPERATE_PASSWORD` — начальная учётная запись
+  Camunda Operate. Изменение паролей в `.env` после первого запуска само по себе
+  не меняет уже созданные учётные записи.
+
+Значения с `$` или `#` заключайте в одинарные кавычки. `.env` исключён из Git.
+[Синтаксис `.env` в Docker Compose](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/)
+
+В той же папке запустите стек.
+
+```bash
+docker compose --env-file .env -f docker-compose.vps.yaml up -d --build --wait
+docker compose --env-file .env -f docker-compose.vps.yaml ps
+docker compose --env-file .env -f docker-compose.vps.yaml logs --tail=100 app zeebe caddy
+```
+
+Flyway применит миграции, создаст схему и заполнит системные справочники.
+Приложение создаст первого администратора и развернёт BPMN в Zeebe. Пассажиры,
+организации, рейсы и заявки появятся после работы с порталом. Скрипт
+`seed_demo.py` запускайте только для стенда с демонстрационными данными.
+
+Откройте `https://<ваш-домен>` и войдите под первым администратором. Caddy
+выпустит HTTPS-сертификат после того, как домен начнёт указывать на сервер и
+порты 80 и 443 станут доступны. [Автоматический HTTPS в Caddy](https://caddyserver.com/docs/automatic-https)
+
+Для Operate запустите на своём компьютере SSH-туннель, затем откройте
+`http://127.0.0.1:18088/operate` и войдите с реквизитами из `.env`.
+
+```bash
+ssh -N -L 18088:127.0.0.1:8088 root@203.0.113.10
+```
+
+Данные PostgreSQL хранятся на VPS, данные Camunda и сертификаты — в именованных
+томах Docker. Для промышленной эксплуатации Camunda отдельно проверьте
+лицензию и требования к развёртыванию. [Лицензирование Camunda 8.8](https://docs.camunda.io/docs/8.8/reference/licenses/) · [Рекомендации Camunda по развёртыванию](https://docs.camunda.io/docs/8.8/self-managed/quickstart/developer-quickstart/docker-compose/)
 
 ## Стадии разработки
 

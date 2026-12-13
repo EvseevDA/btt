@@ -79,18 +79,18 @@ export function Signup({ publicApi, login, signedIn, representative }) {
     })
   }
   return <section className="auth panel">
-    <PageTitle title={representative ? 'Регистрация представителя' : 'Регистрация пассажира'} />
+    <PageTitle title="Регистрация" />
     <nav className="switches" aria-label="Регистрация">
       <a className="button secondary" href="#/signup" aria-current={representative ? undefined : 'page'}>Пассажир</a>
       <a className="button secondary" href="#/signup/representative" aria-current={representative ? 'page' : undefined}>Представитель организации</a>
     </nav>
-    {representative && <h2>{organizationStep ? 'Данные организации' : 'Данные представителя'}</h2>}
+    <h2>{organizationStep ? 'Данные организации' : 'Данные аккаунта'}</h2>
     <form className="stack" key={String(organizationStep)} onSubmit={submit}>
       {organizationStep ? <OrganizationFields /> : <AccountFields initial={account || {}} />}
       <Status error={action.error} />
       <div className="actions">
         {organizationStep && <button className="secondary" type="button" disabled={action.busy} onClick={() => setOrganizationStep(false)}>Назад</button>}
-        <button className={organizationStep ? 'request-action' : undefined} disabled={action.busy}>
+        <button disabled={action.busy}>
           {representative ? (organizationStep ? 'Подать заявку' : 'Далее') : 'Создать аккаунт'}
         </button>
       </div>

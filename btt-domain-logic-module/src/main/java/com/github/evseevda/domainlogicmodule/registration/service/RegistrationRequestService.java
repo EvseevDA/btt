@@ -15,7 +15,9 @@ import static com.github.evseevda.domainlogicmodule.workflow.BpmnJobTypes.REGIST
 import static com.github.evseevda.domainlogicmodule.workflow.BpmnJobTypes.REGISTRATION_WITHDRAW;
 
 import com.github.evseevda.domainlogic.model.CreateTransporterRequest;
+import com.github.evseevda.domainlogic.model.AccountSummary;
 import com.github.evseevda.domainlogic.model.DecisionDto;
+import com.github.evseevda.domainlogicmodule.identity.repository.AccountRepository;
 import com.github.evseevda.domainlogic.model.IssueDecision;
 import com.github.evseevda.domainlogic.model.TransporterRequestDto;
 import com.github.evseevda.domainlogicmodule.identity.security.CurrentAccount;
@@ -28,6 +30,7 @@ import com.github.evseevda.domainlogicmodule.workflow.BpmnEventNames;
 import com.github.evseevda.domainlogicmodule.workflow.WorkflowCommands;
 import com.github.evseevda.domainlogicmodule.workflow.WorkflowJobHandler;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.context.annotation.Profile;
@@ -43,6 +46,7 @@ import tools.jackson.databind.JsonNode;
 public class RegistrationRequestService implements WorkflowJobHandler {
 
     private final RegistrationRequestRepository repository;
+    private final AccountRepository accounts;
     private final WorkflowCommands workflow;
     private final RegistrationSnapshotService snapshots;
     private final OrganizationMembershipRepository memberships;
@@ -52,11 +56,13 @@ public class RegistrationRequestService implements WorkflowJobHandler {
             RegistrationRequestRepository repository,
             WorkflowCommands workflow,
             RegistrationSnapshotService snapshots,
-            OrganizationMembershipRepository memberships) {
+            OrganizationMembershipRepository memberships,
+            AccountRepository accounts) {
         this.repository = repository;
         this.workflow = workflow;
         this.snapshots = snapshots;
         this.memberships = memberships;
+        this.accounts = accounts;
     }
 
     /**
@@ -164,20 +170,32 @@ public class RegistrationRequestService implements WorkflowJobHandler {
         return request.dto();
     }
 
-    /** Сохраняет новую редакцию решения исполнителя и ставит передачу на согласование в очередь. */
+    /** Перечисляет сотрудников, которым исполнитель может передать решение по этому заявлению. */
+    @Transactional(readOnly = true)
+    public List<AccountSummary> findAllApproversByRequestId(UUID requestId) {
+        var request = getRegistrationRequestById(requestId, false);
+        requireExecutor(request);
+        requireState(request, 2, 7);
+        return accounts.findStaffWithPermission(getPermissionName(getRequestTypeId(request), "approve")).stream()
+                .map(account -> new AccountSummary(account.getId(), account.getFullName()))
+                .toList();
+    }
+
+    /** Сохраняет редакцию решения и назначает согласующего в одной транзакции. */
     @Transactional
     public DecisionDto issueRegistrationDecision(UUID requestId, IssueDecision form) {
         var request = getRegistrationRequestById(requestId, true);
+        UUID actor = requireExecutor(request);
         requireState(request, 2, 7);
-        UUID actor = CurrentAccount.getUserId();
-        CurrentAccount.requirePermission(getPermissionName(getRequestTypeId(request), "decide"));
-        if (!actor.equals(request.dto().getExecutorId())) {
-            forbidden();
+        UUID approver = form.getApproverId();
+        if (approver == null || !hasPermission(approver, getPermissionName(getRequestTypeId(request), "approve"))) {
+            bad("Выберите сотрудника с правом согласования этой услуги");
         }
         repository.saveDraftDecision(
                 UUID.randomUUID(),
                 requestId,
                 actor,
+                approver,
                 form.getType().getValue(),
                 form.getComment(),
                 form.getChangeDescription());
@@ -199,6 +217,10 @@ public class RegistrationRequestService implements WorkflowJobHandler {
         UUID reviewer = CurrentAccount.getUserId();
         CurrentAccount.requirePermission(getPermissionName(getRequestTypeId(request), "approve"));
         var decision = getDecisionByRequestId(requestId);
+        // Для старых редакций, уже отправленных до введения назначения, действует прежнее правило.
+        if (decision.getApprover() != null && !reviewer.equals(decision.getApprover().getId())) {
+            throw failure(HttpStatus.FORBIDDEN, "Решение доступно назначенному согласующему");
+        }
         if (decision.getRevision() != revision) {
             conflict("Редакция решения изменилась");
         }
@@ -333,6 +355,15 @@ public class RegistrationRequestService implements WorkflowJobHandler {
         return repository
                 .findRegistrationRequestById(requestId, lock)
                 .orElseThrow(() -> failure(HttpStatus.NOT_FOUND, "Заявление не найдено"));
+    }
+
+    private UUID requireExecutor(RegistrationRequestProjection request) {
+        UUID actor = CurrentAccount.getUserId();
+        CurrentAccount.requirePermission(getPermissionName(getRequestTypeId(request), "decide"));
+        if (!actor.equals(request.dto().getExecutorId())) {
+            forbidden();
+        }
+        return actor;
     }
 
     private void requireApplicant(RegistrationRequestProjection request) {

@@ -63,10 +63,17 @@ async function submitDraft(page) {
   return hash
 }
 
+async function selectApprover(page, fullName) {
+  await page.getByRole('combobox', { name: 'Согласующий', exact: true }).fill(fullName)
+  await page.getByRole('option', { name: fullName, exact: true }).click()
+}
+
 async function approveAsAdmin(page, hash, changeDescription) {
   await open(page, hash)
   await named(page, 'Взять в работу').click()
   if (changeDescription) await page.getByLabel('Описание изменений').fill(changeDescription)
+  const adminName = await page.locator('.account span').innerText()
+  await selectApprover(page, adminName)
   await named(page, 'Передать на согласование').click()
   await named(page, 'Согласовать решение').click()
   await expect(status(page, 'Одобрено')).toBeVisible()
@@ -184,6 +191,8 @@ test('registration, delegated carrier operations and passenger booking through t
     await expectTabs(executor, ['Найти рейс', 'Регистрационные удостоверения', 'Администрация'])
     await expectForbiddenTab(executor, 'organizations')
     await open(executor, registration)
+    await expect(named(executor, 'Передать на согласование')).toBeDisabled()
+    await selectApprover(executor, await admin.locator('.account span').innerText())
     await named(executor, 'Передать на согласование').click()
     await expect(status(executor, 'На согласовании')).toBeVisible()
     await named(admin, 'Вернуть на доработку').click()
@@ -193,7 +202,8 @@ test('registration, delegated carrier operations and passenger booking through t
     await expect(executor.getByText('Причина возврата: Уточнить основание решения')).toBeVisible()
     await executor.getByLabel('Комментарий').fill('Основание уточнено')
     await named(executor, 'Передать на согласование').click()
-    await expect(admin.getByRole('heading', { name: 'Решение · редакция 2' })).toBeVisible()
+    await expect(admin.getByRole('heading', { name: `Решение № РФ.РЕГ.${inn}.ТРАНСПОРТ_${digits}` })).toBeVisible()
+    await expect(admin.getByText('Редакция 2', { exact: true })).toBeVisible()
     await named(admin, 'Согласовать решение').click()
     await expect(status(employee, 'Одобрено')).toBeVisible()
     await employee.getByRole('link', { name: 'Удостоверение и история перевозчика' }).click()
@@ -201,8 +211,10 @@ test('registration, delegated carrier operations and passenger booking through t
     await expect(employee.getByText(`Л-${digits}`, { exact: true })).toBeVisible()
     await open(employee, '#/certificates')
     await named(employee, 'Фильтры').click()
-    await employee.getByLabel('Номер РУ, перевозчик, организация или ИНН').fill(inn)
+    await employee.getByLabel('Поиск удостоверения').fill(inn)
     await expect(employee.getByRole('link', { name: 'Открыть удостоверение' })).toHaveCount(1)
+    await named(employee, 'Сбросить фильтры').click()
+    await expect(employee.getByLabel('Поиск удостоверения')).toHaveValue('')
     await open(admin, '#/admin')
     await named(admin, 'Заявления').click()
     await expect(admin.getByRole('heading', { name: new RegExp(`РФ\\.РЕГ\\.${inn}`) })).toBeVisible()

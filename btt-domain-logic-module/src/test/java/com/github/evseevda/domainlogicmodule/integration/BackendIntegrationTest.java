@@ -103,7 +103,7 @@ class BackendIntegrationTest {
     void organizationAndCarrierWorkflowsEnforcePermissionsAndApplyARevisedDecisionOnlyOnce()
             throws Exception {
         assertEquals(
-                List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"),
+                List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17"),
                 db.sql(
                                 """
                 SELECT version FROM flyway_schema_history WHERE success AND version IS NOT NULL ORDER BY installed_rank
@@ -196,7 +196,7 @@ class BackendIntegrationTest {
                                         "transporterData",
                                         Map.of("transportKindId", kind, "name", "Test Carrier", "licenses", List.of()))));
         UUID requestId = id(request, "id");
-        assertEquals("РФ.РЕГ.52" + digits + ".Test_Carrier", request.path("requestNumber").asText());
+        assertEquals("РФ.РЕГ.52" + digits + ".TEST_CARRIER", request.path("requestNumber").asText());
         assertEquals("Integration Carrier", request.path("organizationName").asText());
         String path = "/registration-requests/" + requestId;
         expect(200, post(path + "/submit", applicant.token(), null));
@@ -209,18 +209,31 @@ class BackendIntegrationTest {
                 .anyMatch(item -> id(item, "id").equals(requestId)));
         expect(403, post(path + "/withdraw", teammate.token(), null));
 
-        var initial = expect(201, post(path + "/decision", admin.token(), Map.of("type", 1)));
+        var approver = account(true);
+        var candidates = expect(200, get(path + "/approvers", admin.token()));
+        assertTrue(java.util.stream.StreamSupport.stream(candidates.spliterator(), false)
+                .anyMatch(item -> id(item, "id").equals(approver.id())));
+        expect(403, get(path + "/approvers", approver.token()));
+        expect(400, post(path + "/decision", admin.token(), Map.of("type", 1)));
+        expect(400, post(path + "/decision", admin.token(),
+                Map.of("type", 1, "approverId", teammate.id())));
+        var initial = expect(201, post(path + "/decision", admin.token(),
+                Map.of("type", 1, "approverId", approver.id())));
+        assertEquals(approver.id(), id(initial.path("approver"), "id"));
+        assertEquals(request.path("requestNumber").asText(), initial.path("decisionNumber").asText());
         int revision = initial.path("revision").asInt();
         registrations.handleJob("blm_save_registration_decision", command(requestId));
+        expect(403, post(path + "/approve", admin.token(), Map.of("revision", revision)));
+        expect(403, post(path + "/return", admin.token(), Map.of("revision", revision, "reason", "Review again")));
         expect(
                 202,
                 post(
                         path + "/return",
-                        admin.token(),
+                        approver.token(),
                         Map.of("revision", revision, "reason", "Review again")));
         registrations.handleJob("blm_return_registration_decision", command(requestId));
 
-        var revised = expect(201, post(path + "/decision", admin.token(), Map.of("type", 1)));
+        var revised = expect(201, post(path + "/decision", admin.token(), Map.of("type", 1, "approverId", admin.id())));
         registrations.handleJob("blm_save_registration_decision", command(requestId));
         expect(409, post(path + "/approve", admin.token(), Map.of("revision", revision)));
         expect(
@@ -1093,7 +1106,7 @@ class BackendIntegrationTest {
                         post(
                                 carrierPath(request) + "/decision",
                                 admin.token(),
-                                Map.of("type", type)));
+                                Map.of("type", type, "approverId", admin.id())));
         registrations.handleJob("blm_save_registration_decision", command(request));
         return response.path("revision").asInt();
     }

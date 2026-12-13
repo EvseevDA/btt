@@ -3,6 +3,7 @@ package com.github.evseevda.domainlogicmodule.registration.resource;
 import com.github.evseevda.domainlogic.api.RegistrationApi;
 import com.github.evseevda.domainlogic.model.AssignRequestExecutor;
 import com.github.evseevda.domainlogic.model.CreateTransporterRequest;
+import com.github.evseevda.domainlogic.model.AccountSummary;
 import com.github.evseevda.domainlogic.model.DecisionDto;
 import com.github.evseevda.domainlogic.model.IssueDecision;
 import com.github.evseevda.domainlogic.model.RegistrationCertificateDto;
@@ -98,6 +99,14 @@ public class RegistrationController implements RegistrationApi {
         return service == null
                 ? ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build()
                 : ResponseEntity.ok(service.getRegistrationRequestById(id));
+    }
+
+    /** Возвращает список возможных согласующих для выбранного заявления. */
+    @Override
+    public ResponseEntity<List<AccountSummary>> listRegistrationApprovers(UUID requestId) {
+        var service = requests.getIfAvailable();
+        return service == null ? ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build()
+                : ResponseEntity.ok(service.findAllApproversByRequestId(requestId));
     }
 
     /** Сохраняет решение исполнителя для последующего согласования. */

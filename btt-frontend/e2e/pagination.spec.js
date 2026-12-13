@@ -27,7 +27,8 @@ test('flight pages support a different size and reset after applying filters', a
 
   await page.goto('/')
   const cards = page.getByRole('link', { name: 'Выбрать рейс' })
-  const pager = page.getByRole('navigation', { name: 'Страницы: Рейсы' })
+  const pager = page.getByRole('navigation', { name: 'Страницы: Рейсы (сверху)' })
+  const bottom = page.getByRole('navigation', { name: 'Страницы: Рейсы (снизу)' })
   const size = pager.getByLabel('На странице')
   const next = pager.getByRole('button', { name: 'Далее' })
   await expect(cards).toHaveCount(10)
@@ -35,14 +36,27 @@ test('flight pages support a different size and reset after applying filters', a
   await next.click()
   await expect(cards.first()).toHaveAttribute('href', `#/trips/${id(20)}`)
   await expect(cards).toHaveCount(10)
+  await expect(bottom).toContainText('Страница 2')
   await expect(next).toBeDisabled()
 
-  await size.selectOption('20')
+  await bottom.getByLabel('На странице').fill('13')
+  await bottom.getByLabel('На странице').press('Enter')
   await expect(pager).toContainText('Страница 1')
+  await expect(size).toHaveValue('13')
+  await expect(cards).toHaveCount(13)
+
+  await size.fill('20')
+  await size.press('Enter')
   await expect(cards).toHaveCount(20)
   await expect(next).toBeDisabled()
 
-  await size.selectOption('10')
+  await size.fill('0')
+  await size.press('Enter')
+  await expect(pager.getByRole('alert')).toHaveText('Введите целое число от 1 до 100.')
+  await expect(cards).toHaveCount(20)
+
+  await size.fill('10')
+  await size.press('Enter')
   await next.click()
   await page.getByRole('button', { name: 'Фильтры' }).click()
   await page.getByLabel('Цена от, ₽').fill('1000')
@@ -52,7 +66,7 @@ test('flight pages support a different size and reset after applying filters', a
   await expect(next).toBeDisabled()
 })
 
-test('transport point picker supports paging, searching and keyboard selection', async ({ page }) => {
+test('transport point picker shows all options and supports searching and keyboard selection', async ({ page }) => {
   await mockCatalog(page)
   await page.route('**/api/v1/trips?*', route => route.fulfill({ json: [] }))
   await page.route('**/api/v1/transport-points?*', route => route.fulfill({
@@ -66,18 +80,36 @@ test('transport point picker supports paging, searching and keyboard selection',
   const from = page.getByRole('combobox', { name: 'Откуда' })
   await from.click()
   const list = page.getByRole('listbox', { name: 'Откуда' })
-  const pager = page.getByRole('navigation', { name: 'Страницы: Откуда' })
-  await expect(list.getByRole('option')).toHaveCount(10)
-  await pager.getByRole('button', { name: 'Далее' }).click()
-  await expect(list.getByRole('option')).toHaveCount(2)
-  await pager.getByLabel('На странице').selectOption('20')
   await expect(list.getByRole('option')).toHaveCount(12)
+  await expect(page.getByRole('navigation', { name: /Страницы: Откуда/ })).toHaveCount(0)
   await from.fill('Пункт 12')
   await expect(list.getByRole('option')).toHaveCount(1)
   await from.press('ArrowDown')
   await from.press('Enter')
   await expect(from).toHaveValue('Москва, Пункт 12')
   await expect(list).toBeHidden()
+})
+
+test('the maximum page size works within the API limit', async ({ page }) => {
+  await mockCatalog(page)
+  const records = Array.from({ length: 101 }, (_, index) => ({ ...trip, id: id(index + 10) }))
+  await page.route('**/api/v1/trips?*', route => {
+    const params = new URL(route.request().url()).searchParams
+    const offset = Number(params.get('offset'))
+    const limit = Number(params.get('limit'))
+    return limit > 100 ? route.fulfill({ status: 400, json: {} })
+      : route.fulfill({ json: records.slice(offset, offset + limit) })
+  })
+  await page.goto('/')
+  const pager = page.getByRole('navigation', { name: 'Страницы: Рейсы (сверху)' })
+  const size = pager.getByLabel('На странице')
+  await size.fill('100')
+  await size.press('Tab')
+  const cards = page.getByRole('link', { name: 'Выбрать рейс' })
+  await expect(cards).toHaveCount(100)
+  await pager.getByRole('button', { name: 'Далее' }).click()
+  await expect(cards).toHaveCount(1)
+  await expect(pager.getByRole('button', { name: 'Далее' })).toBeDisabled()
 })
 
 test('cancelling the last ticket on a page returns to the preceding page', async ({ page }) => {
@@ -105,7 +137,7 @@ test('cancelling the last ticket on a page returns to the preceding page', async
   })
 
   await page.goto('/#/tickets')
-  const pager = page.getByRole('navigation', { name: 'Страницы: Мои билеты' })
+  const pager = page.getByRole('navigation', { name: 'Страницы: Мои билеты (сверху)' })
   await pager.getByRole('button', { name: 'Далее' }).click()
   await expect(page.getByText('Место A11', { exact: false })).toBeVisible()
   await page.getByRole('button', { name: 'Отменить билет', exact: true }).click()

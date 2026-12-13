@@ -67,7 +67,7 @@ function OrganizationLookup({ api, ids, admin, onSelect, required }) {
   return <>
     <SearchPicker label="Организация" options={(result.data || []).map(org => ({
       value: org.id, label: `${org.name} · ИНН ${org.inn}`,
-    }))} text={text} onText={setText} onSelect={onSelect} loading={result.loading} required={required} paginated />
+    }))} text={text} onText={setText} onSelect={onSelect} loading={result.loading} required={required} />
     <Status error={result.error} />
   </>
 }
@@ -84,7 +84,7 @@ function CarrierLookup({ api, kinds, organization, orgIds, allOrganizations, onS
     <SearchPicker label="Действующий перевозчик" options={(result.data || []).map(carrier => ({
       value: carrier.id,
       label: `${carrier.name} · ${kinds.find(kind => kind.id === carrier.transportKindId)?.name || 'Вид транспорта'}`,
-    }))} text={text} onText={setText} onSelect={onSelect} required loading={result.loading} paginated />
+    }))} text={text} onText={setText} onSelect={onSelect} required loading={result.loading} />
     <Status error={result.error} />
   </>
 }
@@ -146,7 +146,7 @@ export function CreateRegistration({ api, session, kinds, type }) {
       {picker}
       {organization && carrierPicker}
       <Status error={action.error} />
-      <button disabled={action.busy || !organization}>Сохранить черновик</button>
+      <button disabled={action.busy || !carrier}>Сохранить черновик</button>
     </form>}
   </>
 }
@@ -177,7 +177,7 @@ function SnapshotForm({ kinds, save, action, initial, onBack, children }) {
     {children}
     <Field label="Название перевозчика"><input name="name" required maxLength={255} defaultValue={initial?.name}
       pattern=".*\S.*" title="Введите название перевозчика." /></Field>
-    <SelectField label="Вид транспорта" name="transportKindId" required paginated
+    <SelectField label="Вид транспорта" name="transportKindId" required
       defaultValue={initial?.transportKindId} options={kindOptions(kinds)} />
     <div className="split"><h2>Лицензии</h2><button type="button" className="secondary" disabled={licenses.length >= 100}
       onClick={() => { setLicenses(items => [...items, { key: nextKey }]); setNextKey(nextKey + 1) }}>Добавить лицензию</button></div>
@@ -286,7 +286,7 @@ function Assignment({ api, permission, session, busy, submit }) {
     <Resource value={staff}>{data => {
       const others = data.filter(member => member.id !== session.account.id)
       return others.length ? <form className="stack" onSubmit={event => submit(values(event).executorId)}>
-        <SelectField label="Исполнитель" name="executorId" required paginated
+        <SelectField label="Исполнитель" name="executorId" required
           options={others.map(member => ({ value: member.id, label: member.fullName }))} />
         <button disabled={busy}>Назначить</button>
       </form> : <p className="muted">Других сотрудников с правом рассмотрения пока нет.</p>
@@ -315,7 +315,7 @@ function IssueDecision({ api, path, type, initial, busy, submit }) {
         <textarea name="changeDescription" defaultValue={initial?.changeDescription || ''} maxLength={2048} />
       </Field>}
       <Resource value={candidates}>{people => people.length
-        ? <SelectField label="Согласующий" value={available ? approver : ''} onChange={setApprover} required paginated
+        ? <SelectField label="Согласующий" value={available ? approver : ''} onChange={setApprover} required
           placeholder="Выберите сотрудника"
           options={people.map(person => ({ value: person.id, label: person.fullName }))} />
         : <p className="muted">Нет сотрудников с правом согласования этой услуги.</p>}</Resource>
@@ -370,7 +370,7 @@ export function CertificateDirectory({ api, kinds }) {
         <Field label="Поиск удостоверения"><input maxLength={255} value={search}
           placeholder="Номер РУ, перевозчик, организация или ИНН"
           onChange={event => { setSearch(event.target.value); resetPage() }} /></Field>
-        <SelectField label="Вид транспорта" placeholder="Все" value={kind} options={kindOptions(kinds)} paginated
+        <SelectField label="Вид транспорта" placeholder="Все" value={kind} options={kindOptions(kinds)}
           onChange={value => { setKind(value); resetPage() }} />
         <SelectField label="Статус удостоверения" placeholder="Все" value={status}
           options={statusOptions({ 1: 'Действует', 2: 'Аннулировано' })}
@@ -415,7 +415,7 @@ export function Certificate({ api, id, kinds }) {
       return <>
         <PageTitle title={`Удостоверение № ${version?.certificateNumber || certificate.certificateNumber}`} />
         <div className="panel stack">
-          <SelectField label="Версия удостоверения" value={current} onChange={setSelected} paginated
+          <SelectField label="Версия удостоверения" value={current} onChange={setSelected}
             options={versions.map(item => ({ value: item.id, label: `Версия ${item.versionNumber} · ${dateTime(item.createdAt)}` }))} />
           <CertificateVersion api={api} carrier={id} version={version} status={version?.status} kinds={kinds} />
         </div>

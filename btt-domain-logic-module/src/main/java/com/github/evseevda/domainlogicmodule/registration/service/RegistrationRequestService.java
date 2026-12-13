@@ -1,5 +1,7 @@
 package com.github.evseevda.domainlogicmodule.registration.service;
 
+import static com.github.evseevda.domainlogicmodule.registration.request.domain.TransporterRequestType.CANCELLATION_BY_PORTAL_ADMINISTRATION;
+import static com.github.evseevda.domainlogicmodule.registration.request.domain.TransporterRequestType.CANCELLATION_BY_TRANSPORTER;
 import static com.github.evseevda.domainlogicmodule.workflow.BpmnEventNames.REGISTRATION_DECISION_APPROVED;
 import static com.github.evseevda.domainlogicmodule.workflow.BpmnEventNames.REGISTRATION_DECISION_RETURNED;
 import static com.github.evseevda.domainlogicmodule.workflow.BpmnEventNames.REGISTRATION_DECISION_SUBMITTED;
@@ -26,6 +28,7 @@ import com.github.evseevda.domainlogicmodule.organization.domain.OrganizationPer
 import com.github.evseevda.domainlogicmodule.organization.repository.OrganizationMembershipRepository;
 import com.github.evseevda.domainlogicmodule.registration.repository.RegistrationRequestRepository.RegistrationRequestProjection;
 import com.github.evseevda.domainlogicmodule.registration.repository.RegistrationRequestRepository;
+import com.github.evseevda.domainlogicmodule.registration.request.domain.TransporterRequestType;
 import com.github.evseevda.domainlogicmodule.workflow.BpmnEventNames;
 import com.github.evseevda.domainlogicmodule.workflow.WorkflowCommands;
 import com.github.evseevda.domainlogicmodule.workflow.WorkflowJobHandler;
@@ -44,6 +47,10 @@ import tools.jackson.databind.JsonNode;
 @Service
 @Profile("!mock-api")
 public class RegistrationRequestService implements WorkflowJobHandler {
+
+    private static final String CANCELLATION_EXISTS = "По этому перевозчику уже есть заявление на отмену регистрации";
+    private static final List<TransporterRequestType> CANCELLATION_TYPES =
+            List.of(CANCELLATION_BY_TRANSPORTER, CANCELLATION_BY_PORTAL_ADMINISTRATION);
 
     private final RegistrationRequestRepository repository;
     private final AccountRepository accounts;
@@ -104,6 +111,12 @@ public class RegistrationRequestService implements WorkflowJobHandler {
             if (current.status() != 1) {
                 conflict("Перевозчик не зарегистрирован");
             }
+            if (isCancellation(type)) {
+                repository.lockTransporterById(transporter);
+                if (repository.existsByTransporterIdAndTypeIn(transporter, CANCELLATION_TYPES)) {
+                    conflict(CANCELLATION_EXISTS);
+                }
+            }
             source = snapshots.getCurrentTransporterVersionId(transporter);
             if (type == 2) {
                 data = snapshots.validateAndSerializeTransporterSnapshot(form.getTransporterData());
@@ -133,6 +146,11 @@ public class RegistrationRequestService implements WorkflowJobHandler {
         UUID transporter = request.dto().getTransporterId();
         if (transporter != null) {
             repository.lockTransporterById(transporter);
+            // До запрета дублирования у перевозчика могли сохраниться несколько черновиков.
+            if (isCancellation(type) && repository.existsByTransporterIdAndTypeInAndIdNotAndSubmittedAtIsNotNull(
+                    transporter, CANCELLATION_TYPES, requestId)) {
+                conflict(CANCELLATION_EXISTS);
+            }
             if (!snapshots
                     .getCurrentTransporterVersionId(transporter)
                     .equals(request.dto().getSourceTransporterVersionId())) {
@@ -146,6 +164,10 @@ public class RegistrationRequestService implements WorkflowJobHandler {
         repository.markSubmitted(requestId);
         workflow.enqueueProcessStart(requestId, getProcessId(type));
         return getRegistrationRequestById(requestId, false).dto();
+    }
+
+    private static boolean isCancellation(int type) {
+        return CANCELLATION_TYPES.contains(TransporterRequestType.fromId(type));
     }
 
     /** Ставит в очередь назначение исполнителя или взятие заявления в работу. */

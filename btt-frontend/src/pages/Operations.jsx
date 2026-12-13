@@ -98,10 +98,10 @@ function ScheduleForm({ api, points, carrier }) {
   }
   return <form className="panel stack" onSubmit={create}>
     <div className="fields">
-      <SearchPicker label="Пункт отправления" options={options(destination.id)} text={departure.text} required paginated
+      <SearchPicker label="Пункт отправления" options={options(destination.id)} text={departure.text} required
         onText={text => setDeparture(current => ({ ...current, text }))}
         onSelect={id => setDeparture(current => ({ ...current, id }))} />
-      <SearchPicker label="Пункт назначения" options={options(departure.id)} text={destination.text} required paginated
+      <SearchPicker label="Пункт назначения" options={options(departure.id)} text={destination.text} required
         onText={text => setDestination(current => ({ ...current, text }))}
         onSelect={id => setDestination(current => ({ ...current, id }))} />
       <Field label="Отправление" validate={value => value && new Date(value) <= new Date() ? 'Выберите время в будущем.' : ''}><input type="datetime-local" required name="departureAt" /></Field>

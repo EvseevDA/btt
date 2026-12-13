@@ -719,6 +719,7 @@ paths:
         Тип 4 доступен администрации портала. Для типа 1 передаются
         organizationId и transporterData без transporterId. Для типа 2 передаются
         transporterId и полный снимок transporterData. Для типов 3 и 4 требуется transporterId.
+        По одному перевозчику можно создать только одно заявление на отмену любого из этих типов.
       requestBody:
         required: true
         content:
@@ -742,6 +743,8 @@ paths:
                 "$ref": "#/components/schemas/ApiError"
         '404':
           "$ref": "#/components/responses/NotFound"
+        '409':
+          "$ref": "#/components/responses/Conflict"
         '501':
           "$ref": "#/components/responses/NotImplemented"
   "/api/v1/registration-requests/{id}":

@@ -535,6 +535,58 @@ class BackendIntegrationTest {
         assertEquals(id(current.get("licenses").get(0), "id"), id(listed.get(0), "id"));
     }
 
+    @Test
+    void simultaneousCancellationDraftsFromCarrierAndAdministrationAreMutuallyExclusive()
+            throws Exception {
+        var admin = account(true);
+        var owner = organizationAccount();
+        UUID organization = connect(owner, admin);
+        UUID transporter = registerCarrier(owner, admin, organization, kind());
+        var barrier = new CyclicBarrier(2);
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            var carrierDraft = executor.submit(() -> {
+                barrier.await(5, TimeUnit.SECONDS);
+                return post("/registration-requests", owner.token(), Map.of("type", 3, "transporterId", transporter));
+            });
+            var adminDraft = executor.submit(() -> {
+                barrier.await(5, TimeUnit.SECONDS);
+                return post("/registration-requests", admin.token(), Map.of("type", 4, "transporterId", transporter));
+            });
+            var carrierResponse = carrierDraft.get(15, TimeUnit.SECONDS);
+            var adminResponse = adminDraft.get(15, TimeUnit.SECONDS);
+            assertEquals(List.of(201, 409), List.of(carrierResponse.statusCode(), adminResponse.statusCode())
+                    .stream().sorted().toList());
+            boolean carrierWon = carrierResponse.statusCode() == 201;
+            var conflict = expect(409, carrierWon ? adminResponse : carrierResponse);
+            assertEquals("По этому перевозчику уже есть заявление на отмену регистрации",
+                    conflict.path("message").asText());
+            var winner = carrierWon ? owner : admin;
+            var loser = carrierWon ? admin : owner;
+            int otherType = carrierWon ? 4 : 3;
+            UUID request = id(expect(201, carrierWon ? carrierResponse : adminResponse), "id");
+            UUID legacyDraft = UUID.randomUUID();
+            db.sql("""
+                    insert into request (id, transporter_id, applicant_contact_id, type, status, created_at,
+                        organization_id, source_transporter_version_id, request_number)
+                    select :draft, transporter_id, :applicant, :type, 0, created_at,
+                        organization_id, source_transporter_version_id, request_number
+                    from request where id = :request
+                    """)
+                    .param("draft", legacyDraft)
+                    .param("applicant", loser.id())
+                    .param("type", otherType)
+                    .param("request", request)
+                    .update();
+            expect(200, post(carrierPath(request) + "/submit", winner.token(), null));
+            finalizeDecision(request, admin, 2, "blm_finalize_registration_refusal");
+            expect(409, post(carrierPath(legacyDraft) + "/submit", loser.token(), null));
+            expect(409, post("/registration-requests", loser.token(), Map.of("type", otherType, "transporterId", transporter)));
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(ints = {3, 4})
     void bothCancellationProcessesRevokeTheCertificateVersionsAndKeepHistory(int type)

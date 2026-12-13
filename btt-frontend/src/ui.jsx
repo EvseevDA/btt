@@ -1,5 +1,5 @@
 import { cloneElement, useEffect, useId, useRef, useState } from 'react'
-import { maxPageSize, pageSizes, usePagination } from './hooks'
+import { defaultPageSize, maxPageSize, pageSizes } from './hooks'
 
 export function Status({ error, notice }) {
   return <>
@@ -214,8 +214,8 @@ function PageSizeInput({ size, changeSize }) {
 
   function apply(text) {
     const trimmed = text.trim()
-    const next = Number(trimmed)
-    if (!/^\d+$/.test(trimmed) || next < 1 || next > maxPageSize) {
+    const next = trimmed ? Number(trimmed) : defaultPageSize
+    if ((trimmed && !/^\d+$/.test(trimmed)) || next < 1 || next > maxPageSize) {
       setError(true)
       return false
     }
@@ -258,14 +258,5 @@ export function PagedResource({ resource, pagination, label, children }) {
   return <PagedList pagination={{ ...pagination, hasNext: resource.data?.hasNext }} label={label} loading={resource.loading}
     hasItems={Boolean(resource.data?.items.length)}>
     <Resource value={resource}>{({ items, details }) => children(items, details)}</Resource>
-  </PagedList>
-}
-
-export function PagedItems({ items, label, children }) {
-  const pagination = usePagination(items.length)
-  const { offset, size } = pagination
-  const pageItems = items.slice(offset, offset + size)
-  return <PagedList pagination={pagination} label={label} hasItems={pageItems.length > 0}>
-    {children(pageItems)}
   </PagedList>
 }

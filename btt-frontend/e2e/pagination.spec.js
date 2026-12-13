@@ -61,13 +61,24 @@ test('flight pages support a different size and reset after applying filters', a
   await expect(cards).toHaveCount(20)
   await expect(next).toBeDisabled()
 
+  const previous = pager.getByRole('button', { name: 'Назад' })
+  const previousBox = await previous.boundingBox()
+  const sizeBox = await size.boundingBox()
+  expect(previousBox.y).toBeCloseTo(sizeBox.y)
+  expect(previousBox.height).toBeCloseTo(sizeBox.height)
+
   await size.fill('0')
   await size.press('Enter')
   await expect(pager.getByRole('alert')).toHaveText('Введите целое число от 1 до 100.')
+  expect(await previous.boundingBox()).toEqual(previousBox)
   await expect(cards).toHaveCount(20)
 
-  await size.fill('10')
-  await size.press('Enter')
+  await size.fill('')
+  await size.press('Tab')
+  await expect(size).toHaveValue('10')
+  await expect(bottomSize).toHaveValue('10')
+  await expect(pager.getByRole('alert')).toHaveCount(0)
+  await expect(cards).toHaveCount(10)
   await next.click()
   await page.getByRole('button', { name: 'Фильтры' }).click()
   await page.getByLabel('Цена от, ₽').fill('1000')
@@ -125,7 +136,7 @@ test('the maximum page size works within the API limit', async ({ page }) => {
   await expect(pager.getByRole('button', { name: 'Далее' })).toBeDisabled()
 })
 
-test('cancelling the last ticket on a page returns to the preceding page', async ({ page }) => {
+test('all tickets are shown without navigation and cancellation updates the list', async ({ page }) => {
   await mockCatalog(page)
   await page.addInitScript(() => sessionStorage.setItem('btt-session', JSON.stringify({
     token: 'test-token', expires: Date.now() + 60_000,
@@ -136,7 +147,7 @@ test('cancelling the last ticket on a page returns to the preceding page', async
   await page.route('**/api/v1/trips/**', route => route.fulfill({ json: {
     ...trips[0], departureAt: new Date(Date.now() + 86_400_000).toISOString(), status: 1,
   } }))
-  let tickets = Array.from({ length: 11 }, (_, i) => ({
+  let tickets = Array.from({ length: 101 }, (_, i) => ({
     id: id(i + 100), tripId: trips[0].id, seatCode: `A${i + 1}`, price: 500, status: 1,
   }))
   await page.route('**/api/v1/tickets?*', route => {
@@ -150,27 +161,13 @@ test('cancelling the last ticket on a page returns to the preceding page', async
   })
 
   await page.goto('/#/tickets')
-  const pager = page.getByRole('navigation', { name: 'Страницы: Мои билеты (сверху)' })
-  await pager.getByRole('button', { name: 'Далее' }).click()
-  await expect(page.getByText('Место A11', { exact: false })).toBeVisible()
-  await page.getByRole('button', { name: 'Отменить билет', exact: true }).click()
+  await expect(page.getByRole('navigation', { name: /Страницы: Мои билеты/ })).toHaveCount(0)
+  const cancel = page.getByRole('button', { name: 'Отменить билет', exact: true })
+  const lastSeat = page.getByText('Место A101 ·', { exact: false })
+  await expect(cancel).toHaveCount(101)
+  await expect(lastSeat).toBeVisible()
+  await cancel.last().click()
   await page.getByRole('button', { name: 'Подтвердить отмену' }).click()
-  await expect(pager).toContainText('Страница 1')
-  await expect(page.getByRole('button', { name: 'Отменить билет', exact: true })).toHaveCount(10)
-  await expect(pager.getByRole('button', { name: 'Далее' })).toBeDisabled()
-
-  const size = pager.getByRole('combobox', { name: 'На странице' })
-  const previous = pager.getByRole('button', { name: 'Назад' })
-  const next = pager.getByRole('button', { name: 'Далее' })
-  const sizeBox = await size.boundingBox()
-  const previousBox = await previous.boundingBox()
-  const nextBox = await next.boundingBox()
-  expect(previousBox.y).toBeCloseTo(sizeBox.y)
-  expect(nextBox.y).toBeCloseTo(sizeBox.y)
-  expect(previousBox.height).toBeCloseTo(sizeBox.height)
-  await size.fill('')
-  await page.getByRole('heading', { name: 'Мои билеты' }).click()
-  await expect(pager.getByRole('alert')).toHaveText('Введите целое число от 1 до 100.')
-  expect(await previous.boundingBox()).toEqual(previousBox)
-  expect(await next.boundingBox()).toEqual(nextBox)
+  await expect(cancel).toHaveCount(100)
+  await expect(lastSeat).toHaveCount(0)
 })

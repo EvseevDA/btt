@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react'
 import { dateTime, listAll, post, query } from '../api'
-import { Badge, Empty, Field, FilterPanel, PageTitle, PagedItems, PagedResource, Resource, SearchPicker, SelectField, Status } from '../ui'
+import { Badge, Empty, Field, FilterPanel, PageTitle, PagedResource, Resource, SearchPicker, SelectField, Status } from '../ui'
 import { useAction, useRemotePage, useResource } from '../hooks'
 import { uniqueFieldValue, values } from '../api'
 import { hasOrganizationPermission, requestTypes, submissionPermission } from '../permissions'
@@ -347,9 +347,9 @@ export function Snapshot({ data, kinds }) {
   return <div>{data.name && <p>Перевозчик: <strong>{data.name}</strong></p>}<p>Вид транспорта: <strong>{kinds.find(kind => kind.id === data.transportKindId)?.name || '—'}</strong></p>
     <h3>Лицензии</h3>
     {!data.licenses?.length ? <p className="muted">Лицензий нет.</p> :
-      <PagedItems items={data.licenses} label="Лицензии">{items => <ul className="license-list">{items.map(license =>
+      <ul className="license-list">{data.licenses.map(license =>
       <li key={license.id || license.licenseNumber}><strong>{license.licenseNumber}</strong> · {license.issuingAuthority}
-        <br /><span className="muted">{license.issuedAt} — {license.expiresAt}</span></li>)}</ul>}</PagedItems>}
+        <br /><span className="muted">{license.issuedAt} — {license.expiresAt}</span></li>)}</ul>}
   </div>
 }
 

@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react'
 import { isoLocal, listAll, post } from '../api'
-import { Badge, Empty, Field, PageTitle, PagedItems, Resource, SearchPicker, Status, Tabs } from '../ui'
+import { Badge, Empty, Field, PageTitle, Resource, SearchPicker, Status, Tabs } from '../ui'
 import { useAction, useResource } from '../hooks'
 import { uniqueFieldValue, values } from '../api'
 import { AccountFields } from './Auth'
@@ -28,7 +28,7 @@ export function Carrier({ api, kinds, session }) {
     </div>}
     <RegistrationQueue api={api} session={session} />
     </> : <section className="section">
-      <Resource value={carriers}>{data => <PagedItems items={data} label="Перевозчики">{items => <>
+      <Resource value={carriers}>{items => <>
         {!items.length && <Empty>Перевозчиков пока нет. Для подачи заявления нужно соответствующее право в организации. <a href="#/organizations">Перейти к организациям</a></Empty>}
         <div className="results">{items.map(carrier => {
           const org = session.organizations.find(item => item.id === carrier.organizationId)
@@ -40,7 +40,7 @@ export function Carrier({ api, kinds, session }) {
             </div>
           </article>
         })}</div>
-      </>}</PagedItems>}</Resource>
+      </>}</Resource>
     </section>}
   </>
 }

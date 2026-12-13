@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { dateTime, listAll, money, parseUtc, post, query } from '../api'
-import { Badge, Empty, Field, FilterPanel, PageTitle, PagedItems, PagedResource, Resource, SearchPicker, SelectField, Status } from '../ui'
+import { Badge, Empty, Field, FilterPanel, PageTitle, PagedResource, Resource, SearchPicker, SelectField, Status } from '../ui'
 import { useAction, useRemotePage, useResource } from '../hooks'
 
 async function byIds(api, path, ids, signal) {
@@ -196,14 +196,14 @@ export function TripDetails({ api, id, signedIn, canBook }) {
         {!canBook && <p className="muted">{signedIn ? 'Бронирование доступно пассажирам.'
           : <><a href="#/login">Войдите</a> как пассажир, чтобы забронировать билет.</>}</p>}
         {canBook && seats.some(item => item.available) && !booked ? <form className="stack" onSubmit={event => { event.preventDefault(); book() }}>
-          <PagedItems items={seats} label="Места рейса">{items => <div className="seat-map" aria-label="Места рейса" style={{
+          <div className="seat-map" aria-label="Места рейса" style={{
             '--seat-content': Math.max(...seats.flatMap(item => [item.seatCode.length, money(item.price).length])) + 'ch',
           }}>
-            {items.map(item => <label key={item.seatCode} className={`seat ${item.available ? '' : 'taken'}`}>
+            {seats.map(item => <label key={item.seatCode} className={`seat ${item.available ? '' : 'taken'}`}>
               <input type="radio" name="seat" disabled={!item.available} value={item.seatCode} checked={seat === item.seatCode}
                 onChange={() => setSeat(item.seatCode)} /><span><strong>{item.seatCode}</strong><span>{money(item.price)}</span></span>
             </label>)}
-          </div>}</PagedItems>
+          </div>
           <button disabled={action.busy || !seat}>Забронировать билет</button>
         </form> : canBook && !booked && <Empty>На этот рейс сейчас нет доступных мест.</Empty>}
       </div>
@@ -233,19 +233,19 @@ function BookingConfirmation({ ticket }) {
 }
 
 export function Tickets({ api }) {
-  const load = useCallback((signal, offset, limit) => api('/tickets' + query({ offset, limit }), { signal }), [api])
-  const enrich = useCallback(async (rows, signal) => {
+  const load = useCallback(async signal => {
+    const rows = await listAll(api, '/tickets', {}, signal)
     const trips = await byIds(api, '/trips', rows.map(ticket => ticket.tripId), signal)
-    return { trips, labels: await tripLabels(api, Object.values(trips), signal) }
+    return { rows, trips, labels: await tripLabels(api, Object.values(trips), signal) }
   }, [api])
-  const tickets = useRemotePage(load, { enrich })
+  const tickets = useResource(load)
   return <>
     <PageTitle title="Мои билеты" />
-    <PagedResource {...tickets} label="Мои билеты">{(rows, { trips, labels }) => <>
+    <Resource value={tickets}>{({ rows, trips, labels }) => <>
       {!rows.length && <Empty>Здесь появятся ваши билеты. <a href="#/trips">Найти рейс</a></Empty>}
       <div className="results">{rows.map(ticket => <TicketCard key={ticket.id} ticket={ticket} trip={trips[ticket.tripId]}
-        label={labels[ticket.tripId]} api={api} reload={tickets.resource.reload} />)}</div>
-    </>}</PagedResource>
+        label={labels[ticket.tripId]} api={api} reload={tickets.reload} />)}</div>
+    </>}</Resource>
   </>
 }
 

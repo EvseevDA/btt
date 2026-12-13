@@ -1,7 +1,7 @@
 import { canSeeAllOrganizations, hasOrganizationPermission, isOrganizationRepresentative, organizationPermissions } from '../permissions'
 import { useCallback, useState } from 'react'
 import { dateTime, post, query } from '../api'
-import { Badge, Empty, Field, FilterPanel, PageTitle, PagedItems, PagedResource, Resource, SelectField, Status, Tabs } from '../ui'
+import { Badge, Empty, Field, FilterPanel, PageTitle, PagedResource, Resource, SelectField, Status, Tabs } from '../ui'
 import { useAction, useRemotePage, useResource } from '../hooks'
 import { values } from '../api'
 import { AccountFields, OrganizationFields } from './Auth'
@@ -36,12 +36,12 @@ export function Organizations({ api, session }) {
       </section>}
     <section className="section"><h2>Мои организации</h2>
       {!session.organizations.length && <Empty>У вас пока нет подключённых организаций.</Empty>}
-      <PagedItems items={session.organizations} label="Мои организации">{items => <div className="results">
-        {items.map(org => <article className="panel org-card" key={org.id}>
+      <div className="results">
+        {session.organizations.map(org => <article className="panel org-card" key={org.id}>
           <div><h3>{org.name}</h3><p className="muted">{isOrganizationRepresentative(org) ? 'Представитель организации' : 'Сотрудник организации'}</p></div>
           {hasOrganizationPermission(org, 'CONFIRM_MEMBERS') && <a className="button secondary" href={`#/organizations/${org.id}/members`}>Сотрудники</a>}
         </article>)}
-      </div>}</PagedItems>
+      </div>
     </section>
     </>}
   </>
@@ -182,11 +182,11 @@ export function Members({ api, session, id }) {
       </form>
     </details>}
     {!canAdd && <Empty>У вас нет права добавлять сотрудников этой организации.</Empty>}
-    {canManage && <Resource value={members}>{data => <PagedItems items={data} label="Сотрудники организации">{items => <>
+    {canManage && <Resource value={members}>{items => <>
       {!items.length && <Empty>Сотрудников пока нет.</Empty>}
       <div className="results">{items.map(member => <Member key={member.account.id} member={member}
         own={member.account.id === session.account.id} api={api} organization={id} reload={members.reload} />)}</div>
-    </>}</PagedItems>}</Resource>}
+    </>}</Resource>}
   </>
 }
 

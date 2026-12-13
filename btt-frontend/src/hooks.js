@@ -1,21 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-export const pageSizes = [10, 20, 50]
+export const defaultPageSize = 10
+export const pageSizes = [defaultPageSize, 20, 50]
 export const maxPageSize = 100
 
-export function usePagination(total) {
-  const [size, setSize] = useState(pageSizes[0])
+function usePagination() {
+  const [size, setSize] = useState(defaultPageSize)
   const [page, setPage] = useState(0)
-  const lastPage = total == null ? page : Math.max(0, Math.ceil(total / size) - 1)
-  const currentPage = Math.min(page, lastPage)
-
-  useEffect(() => {
-    if (page !== currentPage) setPage(currentPage)
-  }, [page, currentPage])
-
   return {
-    page: currentPage, size, offset: currentPage * size, setPage,
-    hasNext: currentPage < lastPage,
+    page, size, offset: page * size, setPage,
     changeSize(nextSize) {
       setSize(nextSize)
       setPage(0)

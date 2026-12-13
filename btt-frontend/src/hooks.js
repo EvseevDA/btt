@@ -1,5 +1,48 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+export const pageSizes = [10, 20, 50]
+
+export function usePagination(total) {
+  const [size, setSize] = useState(pageSizes[0])
+  const [page, setPage] = useState(0)
+  const lastPage = total == null ? page : Math.max(0, Math.ceil(total / size) - 1)
+  const currentPage = Math.min(page, lastPage)
+
+  useEffect(() => {
+    if (page !== currentPage) setPage(currentPage)
+  }, [page, currentPage])
+
+  return {
+    page: currentPage, size, offset: currentPage * size, setPage,
+    hasNext: currentPage < lastPage,
+    changeSize(nextSize) {
+      setSize(nextSize)
+      setPage(0)
+    },
+  }
+}
+
+export function useRemotePage(load, { poll, enrich } = {}) {
+  const pagination = usePagination()
+  const { offset, size, page, setPage } = pagination
+  const loadPage = useCallback(async signal => {
+    const records = await load(signal, offset, size + 1)
+    const items = records.slice(0, size)
+    const details = enrich ? await enrich(items, signal) : undefined
+    return { items, details, offset, hasNext: records.length > size }
+  }, [load, enrich, offset, size])
+  const resource = useResource(loadPage, { poll })
+
+  useEffect(() => {
+    // Удаление записи или изменение статусов может опустошить последнюю страницу.
+    if (page > 0 && resource.data?.offset === offset && !resource.data.items.length) {
+      setPage(page - 1)
+    }
+  }, [resource.data, offset, page, setPage])
+
+  return { resource, pagination }
+}
+
 export function useResource(loader, { poll = 0, shouldPoll } = {}) {
   const [state, setState] = useState({ data: null, error: null, loading: true })
   const [revision, setRevision] = useState(0)

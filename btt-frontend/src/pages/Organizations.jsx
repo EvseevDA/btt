@@ -1,12 +1,11 @@
 import { canSeeAllOrganizations, hasOrganizationPermission, isOrganizationRepresentative, organizationPermissions } from '../permissions'
 import { useCallback, useState } from 'react'
 import { dateTime, post, query } from '../api'
-import { Badge, Empty, Field, FilterPanel, PageTitle, Pager, Resource, SelectField, Status, Tabs } from '../ui'
-import { useAction, useResource } from '../hooks'
+import { Badge, Empty, Field, FilterPanel, PageTitle, PagedItems, PagedResource, Resource, SelectField, Status, Tabs } from '../ui'
+import { useAction, useRemotePage, useResource } from '../hooks'
 import { values } from '../api'
 import { AccountFields, OrganizationFields } from './Auth'
 
-const size = 15
 const labels = { 1: 'На проверке', 2: 'Одобрено', 3: 'Отклонено' }
 const pendingReview = item => item.status === 1
 
@@ -37,48 +36,47 @@ export function Organizations({ api, session }) {
       </section>}
     <section className="section"><h2>Мои организации</h2>
       {!session.organizations.length && <Empty>У вас пока нет подключённых организаций.</Empty>}
-      {session.organizations.map(org => <article className="panel org-card" key={org.id}>
-        <div><h3>{org.name}</h3><p className="muted">{isOrganizationRepresentative(org) ? 'Представитель организации' : 'Сотрудник организации'}</p></div>
-        {hasOrganizationPermission(org, 'CONFIRM_MEMBERS') && <a className="button secondary" href={`#/organizations/${org.id}/members`}>Сотрудники</a>}
-      </article>)}
+      <PagedItems items={session.organizations} label="Мои организации">{items => <div className="results">
+        {items.map(org => <article className="panel org-card" key={org.id}>
+          <div><h3>{org.name}</h3><p className="muted">{isOrganizationRepresentative(org) ? 'Представитель организации' : 'Сотрудник организации'}</p></div>
+          {hasOrganizationPermission(org, 'CONFIRM_MEMBERS') && <a className="button secondary" href={`#/organizations/${org.id}/members`}>Сотрудники</a>}
+        </article>)}
+      </div>}</PagedItems>
     </section>
     </>}
   </>
 }
 
 function OrganizationDirectory({ api }) {
-  const [offset, setOffset] = useState(0)
   const [search, setSearch] = useState('')
-  const load = useCallback(signal => api('/transporter-organizations' + query({ search, offset, limit: size }), { signal }),
-    [api, offset, search])
-  const organizations = useResource(load)
+  const load = useCallback((signal, offset, limit) => api('/transporter-organizations' + query({ search, offset, limit }), { signal }),
+    [api, search])
+  const organizations = useRemotePage(load)
   return <>
     <PageTitle title="Организации">Подключённые организации перевозчиков.</PageTitle>
     <Field label="Поиск по названию, ИНН или ОГРН">
-      <input maxLength={255} value={search} onChange={event => { setSearch(event.target.value); setOffset(0) }} />
+      <input maxLength={255} value={search} onChange={event => { setSearch(event.target.value); organizations.pagination.setPage(0) }} />
     </Field>
-    <Resource value={organizations}>{items => <>
+    <PagedResource {...organizations} label="Организации">{items => <>
       {!items.length && <Empty>Организации не найдены.</Empty>}
       <div className="results">{items.map(item => <article className="panel org-card" key={item.id}>
         <div><h3>{item.name}</h3><p className="muted">ИНН {item.inn} · ОГРН {item.ogrn}</p><p>{item.legalAddress}</p></div>
       </article>)}</div>
-      <Pager offset={offset} size={size} count={items.length} onChange={setOffset} />
-    </>}</Resource>
+    </>}</PagedResource>
   </>
 }
 
 export function OrganizationQueue({ api, session, admin = false }) {
   const [status, setStatus] = useState(admin ? '1' : '')
-  const [offset, setOffset] = useState(0)
-  const load = useCallback(signal => api('/organization-requests' + query({ status, type: admin ? 1 : undefined, limit: size, offset }), { signal }),
-    [api, status, admin, offset])
-  const requests = useResource(load, { poll: 4000 })
+  const load = useCallback((signal, offset, limit) => api('/organization-requests' + query({ status, type: admin ? 1 : undefined, limit, offset }), { signal }),
+    [api, status, admin])
+  const requests = useRemotePage(load, { poll: 4000 })
   return <section className="section">
     <h2>{admin ? 'Подключение организаций' : 'Заявки организаций'}</h2>
     <FilterPanel><div className="filter-row"><SelectField label="Статус заявки" placeholder="Все" value={status}
       options={Object.entries(labels).map(([value, label]) => ({ value, label }))}
-      onChange={value => { setStatus(value); setOffset(0) }} /></div></FilterPanel>
-    <Resource value={requests}>{data => <>
+      onChange={value => { setStatus(value); requests.pagination.setPage(0) }} /></div></FilterPanel>
+    <PagedResource {...requests} label="Заявки организаций">{data => <>
       {!data.length && <Empty>Заявок пока нет.</Empty>}
       <div className="results">{data.map(item => <article className="panel org-card" key={item.id}>
         <div><h3>{item.organizationData?.name || session.organizations.find(org => org.id === item.organizationId)?.name || 'Заявка на вступление'}</h3>
@@ -87,8 +85,7 @@ export function OrganizationQueue({ api, session, admin = false }) {
         <div className="actions"><Badge tone={item.status === 2 ? 'green' : item.status === 1 ? 'amber' : ''}>{labels[item.status]}</Badge>
           <a className="button secondary" href={`#/organization-requests/${item.id}`}>Открыть заявку</a></div>
       </article>)}</div>
-      <Pager offset={offset} size={size} count={data.length} onChange={setOffset} />
-    </>}</Resource>
+    </>}</PagedResource>
   </section>
 }
 
@@ -185,8 +182,11 @@ export function Members({ api, session, id }) {
       </form>
     </details>}
     {!canAdd && <Empty>У вас нет права добавлять сотрудников этой организации.</Empty>}
-    {canManage && <Resource value={members}>{data => <div className="results">{data.map(member => <Member key={member.account.id} member={member}
-        own={member.account.id === session.account.id} api={api} organization={id} reload={members.reload} />)}</div>}</Resource>}
+    {canManage && <Resource value={members}>{data => <PagedItems items={data} label="Сотрудники организации">{items => <>
+      {!items.length && <Empty>Сотрудников пока нет.</Empty>}
+      <div className="results">{items.map(member => <Member key={member.account.id} member={member}
+        own={member.account.id === session.account.id} api={api} organization={id} reload={members.reload} />)}</div>
+    </>}</PagedItems>}</Resource>}
   </>
 }
 

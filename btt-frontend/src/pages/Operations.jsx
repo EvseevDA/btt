@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react'
 import { isoLocal, listAll, post } from '../api'
-import { Badge, Empty, Field, PageTitle, Resource, SearchPicker, Status, Tabs } from '../ui'
+import { Badge, Empty, Field, PageTitle, PagedItems, Resource, SearchPicker, Status, Tabs } from '../ui'
 import { useAction, useResource } from '../hooks'
 import { uniqueFieldValue, values } from '../api'
 import { AccountFields } from './Auth'
@@ -28,9 +28,9 @@ export function Carrier({ api, kinds, session }) {
     </div>}
     <RegistrationQueue api={api} session={session} />
     </> : <section className="section">
-      <Resource value={carriers}>{data => <>
-        {!data.length && <Empty>Перевозчиков пока нет. Для подачи заявления нужно соответствующее право в организации. <a href="#/organizations">Перейти к организациям</a></Empty>}
-        <div className="results">{data.map(carrier => {
+      <Resource value={carriers}>{data => <PagedItems items={data} label="Перевозчики">{items => <>
+        {!items.length && <Empty>Перевозчиков пока нет. Для подачи заявления нужно соответствующее право в организации. <a href="#/organizations">Перейти к организациям</a></Empty>}
+        <div className="results">{items.map(carrier => {
           const org = session.organizations.find(item => item.id === carrier.organizationId)
           return <article className="panel org-card" key={carrier.id}>
             <div><h3>{carrier.name}</h3><p className="muted">{org?.name} · {kinds.find(kind => kind.id === carrier.transportKindId)?.name}</p></div>
@@ -40,7 +40,7 @@ export function Carrier({ api, kinds, session }) {
             </div>
           </article>
         })}</div>
-      </>}</Resource>
+      </>}</PagedItems>}</Resource>
     </section>}
   </>
 }
@@ -98,10 +98,10 @@ function ScheduleForm({ api, points, carrier }) {
   }
   return <form className="panel stack" onSubmit={create}>
     <div className="fields">
-      <SearchPicker label="Пункт отправления" options={options(destination.id)} text={departure.text} required
+      <SearchPicker label="Пункт отправления" options={options(destination.id)} text={departure.text} required paginated
         onText={text => setDeparture(current => ({ ...current, text }))}
         onSelect={id => setDeparture(current => ({ ...current, id }))} />
-      <SearchPicker label="Пункт назначения" options={options(departure.id)} text={destination.text} required
+      <SearchPicker label="Пункт назначения" options={options(departure.id)} text={destination.text} required paginated
         onText={text => setDestination(current => ({ ...current, text }))}
         onSelect={id => setDestination(current => ({ ...current, id }))} />
       <Field label="Отправление" validate={value => value && new Date(value) <= new Date() ? 'Выберите время в будущем.' : ''}><input type="datetime-local" required name="departureAt" /></Field>

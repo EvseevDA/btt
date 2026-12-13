@@ -84,7 +84,8 @@ docker compose -f btt-domain-logic-module/docker-compose/docker-compose.camunda.
 
 Для стенда на двух пользователей начните с VPS на Ubuntu 24.04 с 2 vCPU, 6 ГБ ОЗУ,
 30 ГБ диска, публичным IPv4 и SSH-ключом. Портал будет доступен по публичному IP.
-Откройте TCP-порты 80 и 443 для сайта и оставьте доступ по SSH. Установите Docker Engine
+Откройте TCP-порты 80 и 443 для портала и 8443 для Operate. Оставьте доступ по
+SSH. Установите Docker Engine
 28 или новее из официального репозитория и проверьте, что `docker compose version`
 выводит версию 2.24.4 или новее. [VPS Beget](https://beget.com/ru/kb/manual/virtual-servers) · [Docker Engine для Ubuntu](https://docs.docker.com/engine/install/ubuntu/) · [Публикация портов Docker](https://docs.docker.com/engine/network/port-publishing/)
 
@@ -117,11 +118,12 @@ sudo sysctl --system
 
 ### Конфигурация и запуск
 
-Скопируйте на сервер исходники нужной ветки. Если ветка ещё локальная, выполните
-из корня `btt` на своём компьютере, подставив логин и IP из панели Beget.
+Клонируйте ветку с серверной конфигурацией на VPS. Для этой версии используйте
+`BTT-33` после публикации ветки на GitHub.
 
 ```bash
-git archive HEAD | ssh root@203.0.113.10 'mkdir -p ~/btt && tar -xf - -C ~/btt'
+git clone --branch BTT-33 --single-branch https://github.com/EvseevDA/btt.git ~/btt
+cd ~/btt
 ```
 
 На сервере из корня `btt` создайте файл настроек из шаблона, если его ещё нет.
@@ -141,9 +143,11 @@ nano .env
   изменили стандартный порт PostgreSQL, задайте `BTT_DB_PORT`.
 - `BTT_ADMIN_USERNAME`, `BTT_ADMIN_EMAIL` и `BTT_ADMIN_PASSWORD` — первый
   администратор портала. Для пароля нужно минимум 12 символов.
-- `BTT_OPERATE_USERNAME` и `BTT_OPERATE_PASSWORD` — начальная учётная запись
-  Camunda Operate. Изменение паролей в `.env` после первого запуска само по себе
-  не меняет уже созданные учётные записи.
+- `BTT_OPERATE_USERNAME` и `BTT_OPERATE_PASSWORD` — учётная запись администратора
+  Camunda. Воркеры BTT подключаются к Camunda с этими же реквизитами. Укажите
+  длинный уникальный пароль. При обновлении существующего стенда укажите пароль
+  аккаунта, уже созданного в Camunda. Смена пароля в `.env` обновляет параметры
+  подключения, пароль аккаунта меняется в Camunda отдельно.
 
 Значения с `$` или `#` заключайте в одинарные кавычки. `.env` исключён из Git.
 [Синтаксис `.env` в Docker Compose](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/)
@@ -170,11 +174,18 @@ Caddy запрашивает у Let's Encrypt сертификат для IP, д
 `python3 scripts/seed_demo.py`. Введите пароль первого администратора из `.env`.
 Если его логин отличается от `admin`, укажите его через `--admin`.
 
-Для Operate запустите на своём компьютере SSH-туннель, затем откройте
-`http://127.0.0.1:18088/operate` и войдите с реквизитами из `.env`.
+Откройте Operate по `https://<публичный-IP>:8443/operate` и войдите с
+`BTT_OPERATE_USERNAME` и `BTT_OPERATE_PASSWORD`. Caddy использует тот же
+сертификат IP, что и для портала. Camunda проверяет вход и права для операций
+через API. Порты Camunda `8088` и `26500` доступны на VPS по `127.0.0.1`.
+Публичный адрес `8443` обслуживает Operate, его вход и используемый им REST API.
+[Аутентификация в Camunda](https://docs.camunda.io/docs/8.8/apis-tools/orchestration-cluster-api-rest/orchestration-cluster-api-rest-authentication/)
+
+После обновления уже запущенного стека перечитайте конфигурацию Caddy.
 
 ```bash
-ssh -N -L 18088:127.0.0.1:8088 root@203.0.113.10
+docker compose --env-file .env -f docker-compose.vps.yaml exec -T caddy \
+  caddy reload --config /etc/caddy/Caddyfile
 ```
 
 Данные PostgreSQL хранятся на VPS, данные Camunda и сертификаты — в именованных

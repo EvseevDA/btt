@@ -3,11 +3,31 @@
 	default_sni {$BTT_PUBLIC_IP}
 }
 
-https://{$BTT_PUBLIC_IP} {
+(public_ip_tls) {
 	tls {
 		issuer acme https://acme-v02.api.letsencrypt.org/directory {
 			profile shortlived
 		}
 	}
+}
+
+http://{$BTT_PUBLIC_IP} {
+	redir https://{$BTT_PUBLIC_IP}{uri} 308
+}
+
+https://{$BTT_PUBLIC_IP} {
+	import public_ip_tls
 	reverse_proxy 127.0.0.1:8080
+}
+
+https://{$BTT_PUBLIC_IP}:8443 {
+	import public_ip_tls
+	redir / /operate
+	@operate path /operate /operate/* /login /logout /api/* /v2/*
+	handle @operate {
+		reverse_proxy 127.0.0.1:8088
+	}
+	handle {
+		respond 404
+	}
 }

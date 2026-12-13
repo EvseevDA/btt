@@ -32,10 +32,10 @@ function validationMessage(input) {
   return ''
 }
 
-export function Field({ label, children, validSelection, validate }) {
+export function Field({ label, children, validSelection, validate, errorMessage }) {
   const id = useId()
   const [error, setError] = useState('')
-  const message = validSelection ? '' : error
+  const message = errorMessage || (validSelection ? '' : error)
   const fieldMessage = input => validationMessage(input) || validate?.(input.value, input) || ''
   return <div className="field">
     <label htmlFor={id}>{label}</label>
@@ -81,15 +81,15 @@ export function Tabs({ active, items, onChange, label }) {
 }
 
 export function SearchPicker({ label, options, text, onText, onSelect, required = false, loading = false, empty = 'Ничего не найдено.',
-  placeholder, selectedLabel }) {
+  placeholder, selectedLabel, inputMode, onCommit, errorMessage, filterOptions = true }) {
   const id = useId()
   const input = useRef(null)
   const [hasFocus, setHasFocus] = useState(false)
   const [cursor, setCursor] = useState(-1)
   const [selected, setSelected] = useState(null)
   const confirmed = selectedLabel !== undefined ? selectedLabel === text && Boolean(text) : selected === text
-  const filter = confirmed ? '' : text.trim().toLocaleLowerCase('ru')
-  const filtered = options.filter(option => option.label.toLocaleLowerCase('ru').includes(filter))
+  const filter = confirmed || !filterOptions ? '' : text.trim().toLocaleLowerCase('ru')
+  const filtered = filter ? options.filter(option => option.label.toLocaleLowerCase('ru').includes(filter)) : options
   const open = hasFocus
   useEffect(() => {
     input.current?.setCustomValidity(required && text && !confirmed ? 'Выберите значение из списка.' : '')
@@ -122,11 +122,12 @@ export function SearchPicker({ label, options, text, onText, onSelect, required 
   return <div className={`picker${text ? ' has-value' : ''}`} onBlur={event => {
     if (!event.currentTarget.contains(event.relatedTarget)) close()
   }} onKeyDown={event => { if (event.key === 'Escape') close() }}>
-    <Field label={label} validSelection={confirmed}>
+    <Field label={label} validSelection={confirmed} errorMessage={errorMessage}>
       <input ref={input} role="combobox" aria-controls={id} aria-expanded={open}
         aria-activedescendant={open && filtered[cursor] ? id + '-' + cursor : undefined}
-        value={text} placeholder={placeholder} autoComplete="off" maxLength={255} required={required}
+        value={text} placeholder={placeholder} autoComplete="off" maxLength={255} required={required} inputMode={inputMode}
         onFocus={() => setHasFocus(true)} onClick={() => setHasFocus(true)}
+        onBlur={() => onCommit?.(text)}
         onChange={event => {
           setSelected(null)
           onSelect?.('')
@@ -144,6 +145,9 @@ export function SearchPicker({ label, options, text, onText, onSelect, required 
           if (event.key === 'Enter' && open && filtered[cursor]) {
             event.preventDefault()
             choose(filtered[cursor])
+          } else if (event.key === 'Enter' && onCommit) {
+            event.preventDefault()
+            if (onCommit(text)) close()
           }
         }} />
     </Field>
@@ -189,7 +193,6 @@ export function Badge({ children, tone = '' }) {
 }
 
 function PageSizeInput({ size, changeSize }) {
-  const id = useId()
   const [value, setValue] = useState(String(size))
   const [error, setError] = useState(false)
   useEffect(() => {
@@ -197,27 +200,25 @@ function PageSizeInput({ size, changeSize }) {
     setError(false)
   }, [size])
 
-  function apply() {
-    const next = Number(value.trim())
-    if (!/^\d+$/.test(value.trim()) || next < 1 || next > maxPageSize) {
+  function apply(text) {
+    const trimmed = text.trim()
+    const next = Number(trimmed)
+    if (!/^\d+$/.test(trimmed) || next < 1 || next > maxPageSize) {
       setError(true)
-      return
+      return false
     }
     setValue(String(next))
+    setError(false)
     if (next !== size) changeSize(next)
+    return true
   }
 
   return <div className="pager-size-field">
-    <label className="pager-size">На странице
-      <input inputMode="numeric" list={`${id}-sizes`} value={value}
-        aria-invalid={error || undefined} aria-describedby={error ? `${id}-error` : undefined}
-        onChange={event => { setValue(event.target.value); setError(false) }} onBlur={apply}
-        onKeyDown={event => {
-          if (event.key === 'Enter') { event.preventDefault(); apply() }
-        }} />
-    </label>
-    <datalist id={`${id}-sizes`}>{pageSizes.map(option => <option key={option} value={option} />)}</datalist>
-    {error && <span className="field-error" id={`${id}-error`} role="alert">Введите целое число от 1 до {maxPageSize}.</span>}
+    <SearchPicker label="На странице" text={value} inputMode="numeric" filterOptions={false}
+      options={pageSizes.map(option => ({ value: String(option), label: String(option) }))}
+      onText={text => { setValue(text); setError(false) }}
+      onSelect={option => { if (option) apply(option) }} onCommit={apply}
+      errorMessage={error ? `Введите целое число от 1 до ${maxPageSize}.` : ''} />
   </div>
 }
 
@@ -230,17 +231,18 @@ function Pager({ page, size, hasNext, setPage, changeSize, label, position, load
   </nav>
 }
 
-function PagedList({ pagination, label, loading, children }) {
+function PagedList({ pagination, label, loading, hasItems, children }) {
   const controls = { ...pagination, label, loading }
   return <>
     <Pager {...controls} position="top" />
     {children}
-    <Pager {...controls} position="bottom" />
+    {hasItems && <Pager {...controls} position="bottom" />}
   </>
 }
 
 export function PagedResource({ resource, pagination, label, children }) {
-  return <PagedList pagination={{ ...pagination, hasNext: resource.data?.hasNext }} label={label} loading={resource.loading}>
+  return <PagedList pagination={{ ...pagination, hasNext: resource.data?.hasNext }} label={label} loading={resource.loading}
+    hasItems={Boolean(resource.data?.items.length)}>
     <Resource value={resource}>{({ items, details }) => children(items, details)}</Resource>
   </PagedList>
 }
@@ -248,7 +250,8 @@ export function PagedResource({ resource, pagination, label, children }) {
 export function PagedItems({ items, label, children }) {
   const pagination = usePagination(items.length)
   const { offset, size } = pagination
-  return <PagedList pagination={pagination} label={label}>
-    {children(items.slice(offset, offset + size))}
+  const pageItems = items.slice(offset, offset + size)
+  return <PagedList pagination={pagination} label={label} hasItems={pageItems.length > 0}>
+    {children(pageItems)}
   </PagedList>
 }
